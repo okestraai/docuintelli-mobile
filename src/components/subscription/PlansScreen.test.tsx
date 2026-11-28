@@ -57,7 +57,7 @@ describe('PlansScreen', () => {
   it('sends a request with the chosen features and thanks the person', async () => {
     mockApi.sendUpgradeRequest.mockResolvedValue({ id: 'r1', status: 'new', features: ['family'], created_at: '2026-11-28T10:00:00Z' });
     const tree = await render();
-    await pressByTitle(tree, 'Contact us');
+    await pressByTitle(tree, 'Get Premium');
     const family = tree.root.find((n: any) => n.props.accessibilityLabel === 'Family sharing' && typeof n.props.onPress === 'function');
     await act(async () => { family.props.onPress(); });
     await pressByTitle(tree, 'Send');
@@ -67,7 +67,7 @@ describe('PlansScreen', () => {
 
   it('asks for a feature or a message before sending', async () => {
     const tree = await render();
-    await pressByTitle(tree, 'Contact us');
+    await pressByTitle(tree, 'Get Premium');
     await pressByTitle(tree, 'Send');
     expect(mockApi.sendUpgradeRequest).not.toHaveBeenCalled();
     expect(allText(tree)).toContain('Choose at least one feature or write a message.');
@@ -77,12 +77,12 @@ describe('PlansScreen', () => {
     mockApi.getMyUpgradeRequest.mockResolvedValue({ id: 'r1', status: 'contacted', features: [], created_at: '2026-11-20T10:00:00Z' });
     const tree = await render();
     expect(allText(tree)).toContain('We have your request from');
-    expect(tree.root.findAll((n: any) => n.props.title === 'Contact us')).toHaveLength(0);
+    expect(tree.root.findAll((n: any) => n.props.title === 'Get Premium')).toHaveLength(0);
   });
 
   it('marks Premium as the plan for someone already on it, with no form', async () => {
     const tree = await render('pro');
-    expect(tree.root.findAll((n: any) => n.props.title === 'Contact us')).toHaveLength(0);
+    expect(tree.root.findAll((n: any) => n.props.title === 'Get Premium')).toHaveLength(0);
     expect(mockApi.getMyUpgradeRequest).not.toHaveBeenCalled();
   });
 });

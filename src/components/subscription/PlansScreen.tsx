@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Check, CheckSquare, Mail, Sparkles, Square } from 'lucide-react-native';
+import { Check, CheckSquare, Sparkles, Square } from 'lucide-react-native';
 import KeyboardScrollView from '../ui/KeyboardScrollView';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
@@ -111,8 +111,8 @@ export default function PlansScreen({ currentPlan }: { currentPlan?: string }) {
                   : isOpen(request) ? <Text style={styles.notice}>We have your request from {formatDate(request!.created_at)}. We’ll get back to you by email.</Text>
                     : !formOpen && (
                       <View style={styles.cta}>
-                        <Button title="Contact us" onPress={() => setFormOpen(true)} icon={<Mail size={16} color={colors.white} />} fullWidth />
-                        <Text style={styles.ctaNote}>No payment. Tell us what you need and we’ll reply by email.</Text>
+                        <Button title="Get Premium" onPress={() => setFormOpen(true)} icon={<Sparkles size={16} color={colors.white} />} fullWidth />
+                        <Text style={styles.ctaNote}>No payment needed. We’ll reply by email.</Text>
                       </View>
                     )
               )}
