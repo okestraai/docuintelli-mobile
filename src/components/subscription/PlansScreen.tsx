@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Check, CheckSquare, Mail, Sparkles, Square } from 'lucide-react-native';
 import KeyboardScrollView from '../ui/KeyboardScrollView';
 import Button from '../ui/Button';
@@ -68,29 +69,54 @@ export default function PlansScreen({ currentPlan }: { currentPlan?: string }) {
         <KeyboardScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.intro}>DocuIntelli is free for now. Premium is not sold yet: tell us what you need and we will get back to you.</Text>
 
-          <View style={styles.card} accessibilityLabel="Starter plan">
-            <View style={styles.cardHeader}>
-              <Sparkles size={20} color={colors.primary[600]} />
-              <Text style={styles.cardTitle}>Starter</Text>
-              {!onPremium && <Text style={[styles.badge, styles.starterBadge]}>Your plan</Text>}
+          <View style={[styles.card, !onPremium && styles.cardCurrent]} accessibilityLabel="Starter plan">
+            <View style={styles.headRow}>
+              <LinearGradient colors={[...colors.gradient.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.iconTile}>
+                <Sparkles size={20} color={colors.white} />
+              </LinearGradient>
+              <View style={styles.headText}>
+                <Text style={styles.planName}>Starter</Text>
+                <Text style={styles.planTag}>Everything you need to keep your documents in order</Text>
+              </View>
+              {!onPremium && <View style={styles.pill}><Text style={styles.pillText}>Your plan</Text></View>}
             </View>
-            <Text style={styles.price}>Free</Text>
-            {starterFeatures.map((text) => <Feature key={text} text={text} color={colors.primary[600]} />)}
-            {!onPremium && <View style={styles.meter}><StorageBar /></View>}
+            <View style={styles.priceRow}>
+              <Text style={styles.priceBig}>Free</Text>
+              <Text style={styles.priceNote}>no card needed</Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.featureList}>
+              {starterFeatures.map((text) => <Feature key={text} text={text} tone="starter" />)}
+            </View>
+            {!onPremium && <View style={styles.meterPanel}><StorageBar /></View>}
           </View>
 
           <View style={[styles.card, styles.premiumCard]} accessibilityLabel="Premium plan">
-            <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>Premium</Text>
-              {onPremium && <Text style={[styles.badge, styles.premiumBadge]}>Your plan</Text>}
+            <LinearGradient colors={['#0f766e', '#065f46']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.premiumBand}>
+              <View style={styles.headRow}>
+                <View style={styles.headText}>
+                  <Text style={styles.premiumName}>Premium</Text>
+                  <Text style={styles.premiumTag}>For people who need more room and more help</Text>
+                </View>
+                <View style={styles.bandPill}><Text style={styles.bandPillText}>{onPremium ? 'Your plan' : 'Not sold yet'}</Text></View>
+              </View>
+            </LinearGradient>
+            <View style={styles.premiumBody}>
+              <Text style={styles.plusLine}>Everything in Starter, plus</Text>
+              <View style={styles.featureList}>
+                {PREMIUM_FEATURES.map((f) => <Feature key={f.id} text={f.label} tone="premium" />)}
+              </View>
+              {!onPremium && (
+                sent ? <Text style={styles.notice}>Thanks. We’ll get back to you by email.</Text>
+                  : isOpen(request) ? <Text style={styles.notice}>We have your request from {formatDate(request!.created_at)}. We’ll get back to you by email.</Text>
+                    : !formOpen && (
+                      <View style={styles.cta}>
+                        <Button title="Contact us" onPress={() => setFormOpen(true)} icon={<Mail size={16} color={colors.white} />} fullWidth />
+                        <Text style={styles.ctaNote}>No payment. Tell us what you need and we’ll reply by email.</Text>
+                      </View>
+                    )
+              )}
             </View>
-            <Text style={styles.muted}>Everything in Starter, plus:</Text>
-            {PREMIUM_FEATURES.map((f) => <Feature key={f.id} text={f.label} color={colors.warning[600]} />)}
-            {!onPremium && (
-              sent ? <Text style={styles.notice} accessibilityRole="text">Thanks. We’ll get back to you by email.</Text>
-                : isOpen(request) ? <Text style={styles.notice}>We have your request from {formatDate(request!.created_at)}. We’ll get back to you by email.</Text>
-                  : !formOpen && <Button title="Contact us" onPress={() => setFormOpen(true)} icon={<Mail size={16} color={colors.white} />} fullWidth style={styles.contact} />
-            )}
           </View>
 
           {formOpen && !sent && !isOpen(request) && (
@@ -108,10 +134,13 @@ export default function PlansScreen({ currentPlan }: { currentPlan?: string }) {
   );
 }
 
-function Feature({ text, color }: { text: string; color: string }) {
+function Feature({ text, tone }: { text: string; tone: 'starter' | 'premium' }) {
+  const premium = tone === 'premium';
   return (
     <View style={styles.feature}>
-      <Check size={16} color={color} />
+      <View style={[styles.tick, premium ? styles.tickPremium : styles.tickStarter]}>
+        <Check size={12} color={premium ? colors.teal[700] : colors.primary[700]} strokeWidth={3} />
+      </View>
       <Text style={styles.featureText}>{text}</Text>
     </View>
   );
@@ -189,21 +218,42 @@ export function RequestForm({ defaultEmail, defaultName, onCancel, onSent, onAlr
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.slate[50] },
   content: { padding: spacing.lg, gap: spacing.lg },
-  intro: { fontSize: typography.fontSize.sm, color: colors.slate[600] },
-  card: { backgroundColor: colors.white, borderRadius: borderRadius.xl, borderWidth: 1, borderColor: colors.slate[200], padding: spacing.lg, gap: spacing.sm },
-  premiumCard: { borderColor: colors.warning[200], backgroundColor: colors.warning[50] },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  intro: { fontSize: typography.fontSize.sm, color: colors.slate[600], lineHeight: 20 },
+  card: {
+    backgroundColor: colors.white, borderRadius: borderRadius['2xl'], borderWidth: 1, borderColor: colors.slate[200], padding: spacing.xl, gap: spacing.md,
+    shadowColor: colors.black, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.06, shadowRadius: 12, elevation: 2,
+  },
+  cardCurrent: { borderColor: colors.primary[300], borderWidth: 1.5 },
+  premiumCard: { padding: 0, overflow: 'hidden', borderColor: colors.teal[200] },
+  headRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  headText: { flex: 1, gap: 2 },
+  iconTile: { width: 40, height: 40, borderRadius: borderRadius.lg, alignItems: 'center', justifyContent: 'center' },
+  planName: { fontSize: typography.fontSize.xl, fontWeight: typography.fontWeight.bold, color: colors.slate[900] },
+  planTag: { fontSize: typography.fontSize.sm, color: colors.slate[500], lineHeight: 19 },
+  pill: { backgroundColor: colors.primary[50], borderWidth: 1, borderColor: colors.primary[200], paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: 999 },
+  pillText: { fontSize: typography.fontSize.xs, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+  priceBig: { fontSize: typography.fontSize['3xl'], fontWeight: typography.fontWeight.bold, color: colors.slate[900] },
+  priceNote: { fontSize: typography.fontSize.sm, color: colors.slate[500] },
+  divider: { height: 1, backgroundColor: colors.slate[100] },
+  featureList: { gap: spacing.sm + 2 },
+  feature: { flexDirection: 'row', gap: spacing.sm + 2, alignItems: 'flex-start' },
+  tick: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  tickStarter: { backgroundColor: colors.primary[100] },
+  tickPremium: { backgroundColor: colors.teal[100] },
+  featureText: { flex: 1, fontSize: typography.fontSize.sm + 1, color: colors.slate[700], lineHeight: 21 },
+  meterPanel: { marginTop: spacing.xs, padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: colors.slate[50] },
+  premiumBand: { padding: spacing.xl },
+  premiumName: { fontSize: typography.fontSize.xl, fontWeight: typography.fontWeight.bold, color: colors.white },
+  premiumTag: { fontSize: typography.fontSize.sm, color: 'rgba(255,255,255,0.85)', lineHeight: 19 },
+  bandPill: { backgroundColor: 'rgba(255,255,255,0.18)', paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: 999 },
+  bandPillText: { fontSize: typography.fontSize.xs, fontWeight: typography.fontWeight.semibold, color: colors.white },
+  premiumBody: { padding: spacing.xl, gap: spacing.md },
+  plusLine: { fontSize: typography.fontSize.xs, fontWeight: typography.fontWeight.semibold, color: colors.slate[500], textTransform: 'uppercase', letterSpacing: 0.6 },
+  cta: { marginTop: spacing.sm, gap: spacing.sm },
+  ctaNote: { fontSize: typography.fontSize.xs, color: colors.slate[500], textAlign: 'center' },
+  notice: { marginTop: spacing.sm, padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: colors.primary[50], color: colors.primary[800], fontSize: typography.fontSize.sm },
   cardTitle: { fontSize: typography.fontSize.lg, fontWeight: typography.fontWeight.bold, color: colors.slate[900] },
-  badge: { marginLeft: 'auto', fontSize: typography.fontSize.xs, fontWeight: typography.fontWeight.semibold, paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
-  starterBadge: { backgroundColor: colors.primary[100], color: colors.primary[800] },
-  premiumBadge: { backgroundColor: colors.warning[100], color: colors.warning[800] },
-  price: { fontSize: typography.fontSize['2xl'], fontWeight: typography.fontWeight.bold, color: colors.slate[900] },
-  muted: { fontSize: typography.fontSize.sm, color: colors.slate[600] },
-  feature: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
-  featureText: { flex: 1, fontSize: typography.fontSize.sm, color: colors.slate[700] },
-  meter: { marginTop: spacing.sm },
-  contact: { marginTop: spacing.md },
-  notice: { marginTop: spacing.md, padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: colors.primary[50], color: colors.primary[800], fontSize: typography.fontSize.sm },
   label: { marginTop: spacing.sm, fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.medium, color: colors.slate[700] },
   check: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
   message: { minHeight: 96, textAlignVertical: 'top' },
