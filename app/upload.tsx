@@ -39,6 +39,8 @@ import { DOCUMENT_CATEGORIES, type DocumentCategory } from '../src/types/documen
 import { linkRelatedDocuments } from '../src/lib/engagementApi';
 import DateField from '../src/components/ui/DateField';
 import ScrollView from '../src/components/ui/KeyboardScrollView';
+import { usePaymentsOn } from '../src/lib/appConfig';
+import { planDisplayName } from '../src/lib/planNames';
 
 type UploadTab = 'file' | 'url';
 
@@ -58,6 +60,7 @@ function formatFileSize(bytes: number): string {
 }
 
 export default function UploadScreen() {
+  const paymentsAreOn = usePaymentsOn();
   const { isAuthenticated } = useAuth();
   const { uploadDocuments } = useDocuments(isAuthenticated);
   const { subscription, loading: subLoading, canUploadDocument, refreshSubscription, documentCount, featureFlags } = useSubscription();
@@ -75,7 +78,9 @@ export default function UploadScreen() {
   // that slips through client-side with the same message the backend returns.
   const canUploadImages = featureFlags.ocr_enabled;
   const IMAGE_MIME_RE = /^image\//i;
-  const IMAGE_BLOCK_MSG = 'Your current plan does not support image uploads. Upgrade to enable OCR for images.';
+  const IMAGE_BLOCK_MSG = paymentsAreOn
+    ? 'Your current plan does not support image uploads. Upgrade to enable OCR for images.'
+    : 'Your current plan does not support image uploads.';
 
   // Renewal context from DocumentHealthPanel
   const { renewalDocId, renewalName, renewalCategory } = useLocalSearchParams<{
@@ -381,14 +386,14 @@ export default function UploadScreen() {
                   Import documents directly from web URLs. We&apos;ll fetch, process, and store the content for you.
                 </Text>
                 <Button
-                  title="Upgrade to Starter"
+                  title={paymentsAreOn ? 'Upgrade to Starter' : 'See plans'}
                   onPress={() => router.push('/billing')}
                   variant="primary"
                   size="md"
                   fullWidth
                   icon={<Zap size={16} color={colors.white} />}
                 />
-                <Text style={styles.upgradePriceHint}>Starting at $9/mo · Cancel anytime</Text>
+                {paymentsAreOn && <Text style={styles.upgradePriceHint}>Starting at $9/mo · Cancel anytime</Text>}
               </View>
             </Card>
           )}
@@ -631,15 +636,15 @@ export default function UploadScreen() {
                 <View style={styles.warningContent}>
                   <Text style={styles.warningTitle}>Upload Limit Reached</Text>
                   <Text style={styles.warningText}>
-                    Your {subscription?.plan || 'current'} plan allows {(subscription?.document_limit ?? 5) >= 99999 ? 'unlimited' : (subscription?.document_limit ?? 5)} documents and{' '}
+                    Your {paymentsAreOn ? (subscription?.plan || 'current') : planDisplayName(subscription?.plan, false)} plan allows {(subscription?.document_limit ?? 5) >= 99999 ? 'unlimited' : (subscription?.document_limit ?? 5)} documents and{' '}
                     {(subscription?.monthly_upload_limit ?? 5) >= 99999 ? 'unlimited' : (subscription?.monthly_upload_limit ?? 5)} uploads/month.{' '}
-                    {isFree ? 'Upgrade to continue.' : 'You have reached your limit for this period.'}
+                    {isFree ? (paymentsAreOn ? 'Upgrade to continue.' : 'Delete a document to make room.') : 'You have reached your limit for this period.'}
                   </Text>
                 </View>
               </View>
               {isFree && (
                 <Button
-                  title="Upgrade Plan"
+                  title={paymentsAreOn ? 'Upgrade Plan' : 'See Premium'}
                   onPress={() => router.push('/billing')}
                   variant="primary"
                   size="sm"

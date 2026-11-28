@@ -48,6 +48,8 @@ import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing, borderRadius } from '../../src/theme/spacing';
 import { isUnlimitedCount, isUnlimitedTokens, tokensLeftText } from '../../src/lib/planLimits';
+import { usePaymentsOn } from '../../src/lib/appConfig';
+import { planDisplayName } from '../../src/lib/planNames';
 
 // Max width matching root layout's MAX_APP_WIDTH for card sizing
 const MAX_CONTENT_WIDTH = 480;
@@ -106,6 +108,7 @@ const planLabels: Record<string, string> = {
 // ---------- component ----------
 
 export default function DashboardScreen() {
+  const paymentsAreOn = usePaymentsOn();
   const { width: windowWidth } = useWindowDimensions();
   const contentWidth = Platform.OS === 'web' ? Math.min(windowWidth, MAX_CONTENT_WIDTH) : windowWidth;
   const actionCardWidth = (contentWidth - spacing.lg * 2 - spacing.md) / 2;
@@ -447,7 +450,7 @@ export default function DashboardScreen() {
                   </View>
                   <View>
                     <Text style={styles.planTitle}>
-                      {planLabels[subscription.plan]} Plan
+                      {paymentsAreOn ? planLabels[subscription.plan] : planDisplayName(subscription.plan, false)} Plan
                     </Text>
                     <Text style={styles.planSubtitle}>
                       {subscription.plan === 'free'
@@ -560,7 +563,7 @@ export default function DashboardScreen() {
               {/* Upgrade button for free users */}
               {subscription.plan === 'free' && (
                 <Button
-                  title="Upgrade Plan"
+                  title={paymentsAreOn ? 'Upgrade Plan' : 'See Premium'}
                   onPress={() => router.push('/billing')}
                   size="sm"
                   icon={<Zap size={16} color={colors.white} />}
@@ -601,11 +604,13 @@ function QuickAction({
   locked?: boolean;
   requiredPlan?: 'starter' | 'pro';
 }) {
+  // Nothing is sold while payments are off, so the premium crowns are hidden.
+  const paymentsAreOn = usePaymentsOn();
   return (
     <TouchableOpacity style={[styles.quickActionCard, { width: cardWidth }]} activeOpacity={0.7} onPress={onPress}>
       <View style={{ position: 'relative' }}>
         <GradientIcon size={44}>{icon}</GradientIcon>
-        {locked && (
+        {paymentsAreOn && locked && (
           <View style={[
             styles.crownBadgeAction,
             { backgroundColor: requiredPlan === 'pro' ? '#d97706' : colors.primary[600] },

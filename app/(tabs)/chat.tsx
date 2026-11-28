@@ -15,6 +15,7 @@ import LoadingSpinner from '../../src/components/ui/LoadingSpinner';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing, borderRadius } from '../../src/theme/spacing';
+import { usePaymentsOn } from '../../src/lib/appConfig';
 
 interface ChatMessage {
   id: string;
@@ -25,6 +26,8 @@ interface ChatMessage {
 }
 
 export default function GlobalChatScreen() {
+  // Nothing is sold while payments are off, so the premium crowns are hidden.
+  const paymentsAreOn = usePaymentsOn();
   const { featureFlags, loading: subLoading } = useSubscription();
   const canGlobalSearch = featureFlags.global_search;
 
@@ -196,14 +199,14 @@ export default function GlobalChatScreen() {
                 <GradientIcon size={72}>
                   <MessageSquare size={36} color={colors.white} />
                 </GradientIcon>
-                {!subLoading && !canGlobalSearch && (
+                {paymentsAreOn && !subLoading && !canGlobalSearch && (
                   <View style={styles.crownBadge}>
                     <Crown size={12} color={colors.white} strokeWidth={2.5} />
                   </View>
                 )}
               </View>
               <Text style={styles.emptyTitle}>Ask me anything</Text>
-              {!subLoading && !canGlobalSearch && (
+              {paymentsAreOn && !subLoading && !canGlobalSearch && (
                 <View style={styles.proBadgeRow}>
                   <View style={styles.proBadge}>
                     <Crown size={10} color={colors.white} strokeWidth={2.5} />

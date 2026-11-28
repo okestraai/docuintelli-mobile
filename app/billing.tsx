@@ -35,6 +35,9 @@ import {
 } from 'lucide-react-native';
 import InAppBrowser from '../src/components/ui/InAppBrowser';
 import { useSubscription } from '../src/hooks/useSubscription';
+import { useAppConfig, useAppConfigSettled, usePaymentsOn } from '../src/lib/appConfig';
+import { paysForPlan } from '../src/lib/planNames';
+import PlansScreen from '../src/components/subscription/PlansScreen';
 import Card from '../src/components/ui/Card';
 import Button from '../src/components/ui/Button';
 import Badge from '../src/components/ui/Badge';
@@ -69,7 +72,6 @@ import {
 } from '../src/lib/iapService';
 import { syncFromRevenueCat } from '../src/lib/subscriptionApi';
 import { PLANS, yearlySavingLabel, PLAN_LIMITS, tokensText, devicesText, isUnlimitedTokens } from '../src/lib/planLimits';
-import { useAppConfig } from '../src/lib/appConfig';
 import * as Linking from 'expo-linking';
 import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
@@ -228,8 +230,29 @@ function capitalize(str: string): string {
 // Main screen
 // ---------------------------------------------------------------------------
 
+// While a super admin has payments off, people who don't pay see Plans; anyone who pays keeps billing.
 export default function BillingScreen() {
+  const { subscription, loading, error } = useSubscription();
+  const paymentsAreOn = usePaymentsOn();
+  const configSettled = useAppConfigSettled();
+  if ((loading && !subscription) || !configSettled) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Billing', headerShown: true }} />
+        <LoadingSpinner fullScreen branded />
+      </>
+    );
+  }
+  // A failed refresh keeps the last subscription, so only a subscription that never loaded falls back to billing.
+  const unknown = !!error && !subscription;
+  if (!paymentsAreOn && !unknown && !paysForPlan(subscription)) return <PlansScreen currentPlan={subscription?.plan} />;
+  return <PaidBillingScreen />;
+}
+
+function PaidBillingScreen() {
   const { subscription, loading, documentCount, refreshSubscription } = useSubscription();
+  // While payments are off, payers can manage, restore or cancel, but nothing new is sold.
+  const paymentsAreOn = usePaymentsOn();
   const storageBased = isStorageBased(subscription);
   const { storage } = useStorage(storageBased, documentCount);
   const { showToast } = useToast();
@@ -295,6 +318,7 @@ export default function BillingScreen() {
   const plans = basePlans.map((plan) => (plan.id === 'free' ? { ...plan, features: freePlanFeatures(plan.features, freePlan) } : plan));
 
   useEffect(() => {
+    if (!paymentsAreOn) return;
     if (isNativeIAP) {
       // Native: load localized price strings from RevenueCat (App Store / Play Store).
       // Use product.priceString so the displayed price matches the App Store/Play
@@ -339,7 +363,7 @@ export default function BillingScreen() {
         });
       });
     }
-  }, []);
+  }, [paymentsAreOn]);
 
   useEffect(() => {
     const isYearly = billingCycle === 'yearly';
@@ -516,7 +540,7 @@ export default function BillingScreen() {
   };
 
   const handleSelectPlan = async (planId: string) => {
-    if (!subscription) return;
+    if (!subscription || !paymentsAreOn) return;
     const currentRank = PLAN_RANK[subscription.plan] ?? 0;
     const targetRank = PLAN_RANK[planId] ?? 0;
 
@@ -1085,6 +1109,7 @@ export default function BillingScreen() {
           )
         )}
 
+        {paymentsAreOn && (<>
         {/* Available Plans */}
         <Text style={styles.sectionHeading}>Available Plans</Text>
 
@@ -1129,6 +1154,7 @@ export default function BillingScreen() {
             />
           );
         })}
+        </>)}
 
         {/* Restore Purchases — Apple requires this */}
         {isNativeIAP && (

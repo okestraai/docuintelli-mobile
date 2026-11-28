@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE } from './config';
 import { applyPlanLimits, type LivePlanLimits } from './planLimits';
@@ -8,13 +9,16 @@ export interface AppConfig {
   plans: LivePlanLimits;
   maxUploadMB: number;
   familySeats: number;
+  // A super-admin setting; an older server doesn't send it, which means payments are on.
+  paymentsEnabled?: boolean;
 }
 
 export const DEFAULT_MAX_UPLOAD_MB = 50;
 export const DEFAULT_FAMILY_SEATS = 5;
 
 const STORAGE_KEY = 'docuintelli.appConfig';
-const MAX_AGE_MS = 5 * 60 * 1000;
+// Short, so a super admin's change to the payments switch reaches the app within a minute.
+const MAX_AGE_MS = 60 * 1000;
 let loading: Promise<AppConfig | null> | null = null;
 let loadedAt = 0;
 let latest: AppConfig | null = null;
@@ -40,37 +44,75 @@ async function lastAnswer(): Promise<AppConfig | null> {
   }
 }
 
+// True once the first answer, or the saved one after a failure, is in.
+let settled = false;
+const listeners = new Set<() => void>();
+
 async function fetchConfig(): Promise<AppConfig | null> {
+  let result: AppConfig | null = null;
   try {
     const res = await fetch(`${API_BASE}/api/config`);
     const config = res.ok ? await res.json() : null;
     if (isConfig(config)) {
       await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(config)).catch(() => {});
-      return remember(config);
+      result = remember(config);
     }
   } catch {
     // Offline: the last answer below is the best there is.
   }
-  loading = null;
-  return lastAnswer();
+  if (!result) {
+    loading = null;
+    result = await lastAnswer();
+  }
+  settled = true;
+  for (const listener of listeners) listener();
+  return result;
 }
+
+function refresh(): Promise<AppConfig | null> {
+  if (!loading || Date.now() - loadedAt > MAX_AGE_MS) {
+    loadedAt = Date.now();
+    loading = fetchConfig();
+  }
+  return loading;
+}
+
+// Coming back to the app asks again, so a changed setting reaches it.
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') refresh();
+});
 
 export function useAppConfig(): AppConfig | null {
   const [config, setConfig] = useState(latest);
   useEffect(() => {
-    let active = true;
-    if (!loading || Date.now() - loadedAt > MAX_AGE_MS) {
-      loadedAt = Date.now();
-      loading = fetchConfig();
-    }
-    loading.then((next) => {
-      if (active && next) setConfig(next);
-    });
-    return () => {
-      active = false;
-    };
+    const update = () => { if (latest) setConfig(latest); };
+    listeners.add(update);
+    refresh().then(update);
+    return () => { listeners.delete(update); };
   }, []);
   return config;
+}
+
+/** False until the server, or the saved answer, has said whether payments are on. */
+export function useAppConfigSettled(): boolean {
+  const [done, setDone] = useState(settled);
+  useEffect(() => {
+    const update = () => setDone(settled);
+    listeners.add(update);
+    update();
+    refresh();
+    return () => { listeners.delete(update); };
+  }, []);
+  return done;
+}
+
+/** False only when the server says payments are off, so an older server keeps the paid screens. */
+export function paymentsOn(config: AppConfig | null): boolean {
+  return config?.paymentsEnabled !== false;
+}
+
+export function usePaymentsOn(): boolean {
+  return paymentsOn(useAppConfig());
 }
 
 /** Puts the real largest-file size into text written with the default. */

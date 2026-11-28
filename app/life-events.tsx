@@ -34,6 +34,7 @@ import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
 import { spacing, borderRadius } from '../src/theme/spacing';
 import ScrollView from '../src/components/ui/KeyboardScrollView';
+import { usePaymentsOn } from '../src/lib/appConfig';
 
 type SubView = 'list' | 'intake' | 'detail' | 'create-custom';
 type ListTab = 'my-events' | 'shared';
@@ -139,6 +140,8 @@ function ReadinessRing({ score, size = 56 }: { score: number; size?: number }) {
 }
 
 export default function LifeEventsScreen() {
+  // Nothing is sold while payments are off, so the premium crowns are hidden.
+  const paymentsAreOn = usePaymentsOn();
   const { isAuthenticated } = useAuth();
   useDocuments(isAuthenticated);
   const { showToast } = useToast();
@@ -373,7 +376,7 @@ export default function LifeEventsScreen() {
                   <GradientIcon size={44}>
                     <Compass size={22} color={colors.white} strokeWidth={2} />
                   </GradientIcon>
-                  {!canUseLifeEvents && (
+                  {paymentsAreOn && !canUseLifeEvents && (
                     <View style={styles.crownBadge}>
                       <Crown size={10} color={colors.white} strokeWidth={2.5} />
                     </View>
@@ -382,7 +385,7 @@ export default function LifeEventsScreen() {
                 <View style={styles.headerTextCol}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <Text style={styles.pageTitle}>Life Events</Text>
-                    {!canUseLifeEvents && (
+                    {paymentsAreOn && !canUseLifeEvents && (
                       <View style={styles.starterBadge}>
                         <Crown size={10} color={colors.white} strokeWidth={2.5} />
                         <Text style={styles.starterBadgeText}>STARTER</Text>

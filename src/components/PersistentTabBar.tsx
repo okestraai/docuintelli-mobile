@@ -7,6 +7,7 @@ import { useSubscription } from '../hooks/useSubscription';
 import type { FeatureFlags } from '../types/subscription';
 import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
+import { usePaymentsOn } from '../lib/appConfig';
 
 // `flag` — when set, the tab is only visible when that feature flag is present.
 // `lockFlag` — when set, the tab shows a lock badge (upsell) while the flag is absent.
@@ -64,6 +65,8 @@ const HIDDEN_ON = ['/', '/index', '/login', '/signup', '/forgot-password', '/leg
 const HIDDEN_PREFIXES = ['/(auth)', '/esign'];
 
 export default function PersistentTabBar() {
+  // Nothing is sold while payments are off, so the premium crowns are hidden.
+  const paymentsAreOn = usePaymentsOn();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { featureFlags, loading: subLoading } = useSubscription();
@@ -113,7 +116,7 @@ export default function PersistentTabBar() {
                 color={active ? colors.primary[600] : colors.slate[400]}
                 strokeWidth={1.8}
               />
-              {locked && (
+              {paymentsAreOn && locked && (
                 <View style={[
                   styles.crownBadge,
                   { backgroundColor: tab.lockTier === 'pro' ? '#d97706' : colors.primary[600] },

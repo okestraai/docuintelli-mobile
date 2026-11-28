@@ -33,6 +33,8 @@ import LoadingSpinner from '../../src/components/ui/LoadingSpinner';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing, borderRadius } from '../../src/theme/spacing';
+import { usePaymentsOn } from '../../src/lib/appConfig';
+import { planDisplayName } from '../../src/lib/planNames';
 
 const MENU_ITEMS = [
   {
@@ -141,7 +143,10 @@ export default function SettingsScreen() {
     ]).then(([client, shared]) => setIsFirmClient(client || shared));
   }, []);
 
-  const menuItems = isFirmClient ? [FIRM_MENU_ITEM, ...MENU_ITEMS] : MENU_ITEMS;
+  const paymentsAreOn = usePaymentsOn();
+  // While payments are off, the billing row leads to Plans, so it says so.
+  const plansItems = paymentsAreOn ? MENU_ITEMS : MENU_ITEMS.map((item) => (item.route === '/billing' ? { ...item, label: 'Plan', subtitle: 'Starter and Premium' } : item));
+  const menuItems = isFirmClient ? [FIRM_MENU_ITEM, ...plansItems] : plansItems;
 
   const handleSignOut = async () => {
     await signOut();
@@ -150,7 +155,7 @@ export default function SettingsScreen() {
 
   const PLAN_NAMES: Record<string, string> = { free: 'Free', starter: 'Starter', pro: 'Pro', family: 'Family' };
   const PLAN_VARIANTS: Record<string, 'primary' | 'info' | 'default'> = { pro: 'primary', family: 'primary', starter: 'info', free: 'default' };
-  const planName = PLAN_NAMES[subscription?.plan ?? 'free'] ?? 'Free';
+  const planName = paymentsAreOn ? PLAN_NAMES[subscription?.plan ?? 'free'] ?? 'Free' : planDisplayName(subscription?.plan, false);
   const planVariant = PLAN_VARIANTS[subscription?.plan ?? 'free'] ?? 'default';
 
   if (subLoading) return <LoadingSpinner fullScreen />;

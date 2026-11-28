@@ -35,6 +35,8 @@ export interface Subscription {
   status: 'active' | 'canceling' | 'canceled' | 'expired' | 'trialing';
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
+  // Set when the plan is paid through Apple or Google.
+  iap_source?: string | null;
   document_limit: number;
   ai_questions_limit: number;
   ai_questions_used: number;

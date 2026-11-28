@@ -6,6 +6,7 @@ import Button from '../ui/Button';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, borderRadius } from '../../theme/spacing';
+import { usePaymentsOn } from '../../lib/appConfig';
 
 interface ConnectBankCardProps {
   onConnect: () => void;
@@ -21,6 +22,7 @@ interface ConnectBankCardProps {
 }
 
 export default function ConnectBankCard({ onConnect, loading = false, compact = false, bankCount, bankLimit, onUpgrade }: ConnectBankCardProps) {
+  const paymentsAreOn = usePaymentsOn();
   const limitReached = bankLimit !== undefined && bankCount !== undefined && bankCount >= bankLimit;
   const noAccess = bankLimit === 0;
 
@@ -28,7 +30,7 @@ export default function ConnectBankCard({ onConnect, loading = false, compact = 
     if (noAccess) {
       return (
         <TouchableOpacity style={styles.compactLimitRow} onPress={onUpgrade} activeOpacity={0.7}>
-          <Text style={styles.compactLimitText}>Upgrade to connect</Text>
+          <Text style={styles.compactLimitText}>{paymentsAreOn ? 'Upgrade to connect' : 'Bank links come with Premium'}</Text>
         </TouchableOpacity>
       );
     }
@@ -80,11 +82,13 @@ export default function ConnectBankCard({ onConnect, loading = false, compact = 
 
         <Text style={styles.title}>Financial Insights</Text>
         <Text style={styles.description}>
-          Upgrade to Starter or Pro to connect your bank accounts and unlock AI-powered spending insights, bill tracking, and loan detection.
+          {paymentsAreOn
+            ? 'Upgrade to Starter or Pro to connect your bank accounts and unlock AI-powered spending insights, bill tracking, and loan detection.'
+            : 'Bank links come with Premium: AI-powered spending insights, bill tracking and loan detection.'}
         </Text>
 
         <Button
-          title="Upgrade to Connect"
+          title={paymentsAreOn ? 'Upgrade to Connect' : 'See Premium'}
           onPress={onUpgrade || (() => {})}
           variant="primary"
           size="lg"
