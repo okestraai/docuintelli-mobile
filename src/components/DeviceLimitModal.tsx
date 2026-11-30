@@ -15,11 +15,13 @@ import {
   onDeviceLimit,
   type DeviceLimitDetail,
 } from '../lib/deviceLimitInterceptor';
+import { usePaymentsOn } from '../lib/appConfig';
 
 const CHECK_TIMEOUT_MS = 6000;
 
 // Covers the whole app for a device over the plan's limit, from sign-in until the block is fixed.
 export default function DeviceLimitModal() {
+  const paymentsAreOn = usePaymentsOn();
   const [detail, setDetail] = useState<DeviceLimitDetail | null>(null);
   const [checking, setChecking] = useState(false);
   const signedIn = useAuthStore((state) => !!state.session);
@@ -91,7 +93,7 @@ export default function DeviceLimitModal() {
             <Text style={styles.body}>To use DocuIntelli here, remove another device or upgrade for more devices.</Text>
             <View style={styles.actions}>
               <Button title="Manage devices" onPress={() => router.push('/settings/devices')} fullWidth />
-              <Button title="Upgrade plan" variant="outline" onPress={() => router.push('/billing')} fullWidth />
+              <Button title={paymentsAreOn ? 'Upgrade plan' : 'See Premium'} variant="outline" onPress={() => router.push('/billing')} fullWidth />
               <Button title="Sign out" variant="ghost" onPress={signOut} fullWidth />
             </View>
           </View>

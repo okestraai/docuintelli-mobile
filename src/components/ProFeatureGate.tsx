@@ -7,6 +7,7 @@ import { isNativeIAP, getLocalizedPrice } from '../lib/iapService';
 import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
 import { spacing, borderRadius } from '../theme/spacing';
+import { usePaymentsOn } from '../lib/appConfig';
 
 interface ProFeatureGateProps {
   featureName: string;
@@ -23,20 +24,22 @@ export default function ProFeatureGate({
   requiredPlan = 'pro',
   price,
 }: ProFeatureGateProps) {
+  const paymentsAreOn = usePaymentsOn();
   const isStarter = requiredPlan === 'starter';
   const fallbackPrice = price ?? (isStarter ? 9 : 15);
   const [localizedPrice, setLocalizedPrice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isNativeIAP) {
+    if (isNativeIAP && paymentsAreOn) {
       const pkgId = isStarter ? 'starter_monthly' : 'pro_monthly';
       getLocalizedPrice(pkgId).then(setLocalizedPrice).catch(() => {});
     }
-  }, [isStarter]);
+  }, [isStarter, paymentsAreOn]);
 
   const displayPrice = localizedPrice || `$${fallbackPrice}`;
-  const badgeLabel = isStarter ? 'STARTER FEATURE' : 'PRO FEATURE';
-  const buttonLabel = isStarter ? 'Upgrade to Starter' : 'Upgrade to Pro';
+  // With payments off nothing is sold, so the gate names Premium and shows no price.
+  const badgeLabel = !paymentsAreOn ? 'PREMIUM FEATURE' : isStarter ? 'STARTER FEATURE' : 'PRO FEATURE';
+  const buttonLabel = !paymentsAreOn ? 'See Premium' : isStarter ? 'Upgrade to Starter' : 'Upgrade to Pro';
   const GateIcon = isStarter ? Zap : Crown;
   const badgeGradient = isStarter
     ? (['#059669', '#0d9488'] as const)  // emerald → teal
@@ -62,7 +65,7 @@ export default function ProFeatureGate({
           end={{ x: 1, y: 0 }}
           style={styles.badge}
         >
-          <Crown size={10} color={colors.white} strokeWidth={2.5} />
+          {paymentsAreOn && <Crown size={10} color={colors.white} strokeWidth={2.5} />}
           <Text style={styles.badgeText}>{badgeLabel}</Text>
         </LinearGradient>
 
@@ -78,9 +81,11 @@ export default function ProFeatureGate({
           fullWidth
         />
 
-        <Text style={styles.priceHint}>
-          Starting at {displayPrice}/mo · Cancel anytime
-        </Text>
+        {paymentsAreOn && (
+          <Text style={styles.priceHint}>
+            Starting at {displayPrice}/mo · Cancel anytime
+          </Text>
+        )}
       </View>
     </View>
   );

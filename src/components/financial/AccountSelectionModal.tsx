@@ -9,6 +9,7 @@ import Badge from '../ui/Badge';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, borderRadius, MAX_APP_WIDTH } from '../../theme/spacing';
+import { usePaymentsOn } from '../../lib/appConfig';
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -142,6 +143,7 @@ export default function AccountSelectionModal({
   onCancel,
   onUpgrade,
 }: AccountSelectionModalProps) {
+  const paymentsAreOn = usePaymentsOn();
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -323,7 +325,7 @@ export default function AccountSelectionModal({
                       Deselect {checkedCount - bankAccountLimit} account{checkedCount - bankAccountLimit > 1 ? 's' : ''} or{' '}
                     </Text>
                     <TouchableOpacity onPress={onUpgrade} activeOpacity={0.7} style={styles.upgradeLink}>
-                      <Text style={styles.upgradeLinkText}>Upgrade to Pro</Text>
+                      <Text style={styles.upgradeLinkText}>{paymentsAreOn ? 'Upgrade to Pro' : 'See Premium'}</Text>
                       <ArrowUpRight size={12} color={colors.error[700]} strokeWidth={2} />
                     </TouchableOpacity>
                     <Text style={styles.warningBody}> to connect more accounts.</Text>

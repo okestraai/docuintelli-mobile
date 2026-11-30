@@ -21,6 +21,7 @@ import { typography } from '../src/theme/typography';
 import { spacing, borderRadius } from '../src/theme/spacing';
 import { DOCUMENT_CATEGORIES } from '../src/types/document';
 import ScrollView from '../src/components/ui/KeyboardScrollView';
+import { usePaymentsOn } from '../src/lib/appConfig';
 
 const CATEGORIES = [
   { value: '', label: 'All' },
@@ -138,6 +139,8 @@ const ResultRow = React.memo(function ResultRow({
 // ---- Main screen ----
 
 export default function SearchScreen() {
+  // Nothing is sold while payments are off, so the premium crowns are hidden.
+  const paymentsAreOn = usePaymentsOn();
   const { featureFlags, loading: subLoading } = useSubscription();
   const canGlobalSearch = featureFlags.global_search;
   const { completeStepById } = useGoalBubble();
@@ -294,7 +297,7 @@ export default function SearchScreen() {
           <View style={styles.headerTextBlock}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Text style={styles.headerTitle}>Global Search</Text>
-              {!subLoading && !canGlobalSearch && (
+              {paymentsAreOn && !subLoading && !canGlobalSearch && (
                 <View style={styles.proBadge}>
                   <Crown size={10} color={colors.white} strokeWidth={2.5} />
                   <Text style={styles.proBadgeText}>PRO</Text>
