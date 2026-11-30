@@ -140,6 +140,13 @@ export function setupNotificationListeners() {
       security_password_changed: '/settings/security',
       shared_doc_access: '/shared-with-me',
       engagement_digest: '/audit',
+      // Reminders coming due are listed on the Vault's Health tab. A reminder notice normally
+      // carries its document's id and opens that document instead (below), where the reminder
+      // shows in the header and an overdue one as a banner.
+      obligation_items_found: '/(tabs)/vault?tab=health',
+      obligation_due_soon: '/(tabs)/vault?tab=health',
+      obligation_due_today: '/(tabs)/vault?tab=health',
+      obligation_overdue: '/(tabs)/vault?tab=health',
     };
 
     if (data?.documentId) {

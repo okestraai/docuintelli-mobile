@@ -31,6 +31,7 @@ import {
   MessageCircle,
   Tag,
   HeartPulse,
+  ClipboardCheck,
   Cloud,
   FileSignature,
 } from 'lucide-react-native';
@@ -65,6 +66,7 @@ import ScrollView from '../../src/components/ui/KeyboardScrollView';
 import { SharedVaultSection } from '../../src/components/firm/SharedVaultSection';
 import { listSharedVaultItems, type SharedVaultItem } from '../../src/lib/businessSharedApi';
 import { BUSINESS_FEATURES_ENABLED } from '../../src/lib/config';
+import { getObligationCounts } from '../../src/lib/obligationsApi';
 
 type VaultTab = 'documents' | 'signatures' | 'health';
 
@@ -132,6 +134,8 @@ export default function VaultScreen() {
   const [activeTab, setActiveTab] = useState<VaultTab>(tab === 'health' ? 'health' : 'documents');
   const hasSetInitialTab = useRef(false);
   const [pendingSignatureCount, setPendingSignatureCount] = useState(0);
+  /** documentId → action-item counts, for the chips on the document cards. */
+  const [obligationCounts, setObligationCounts] = useState<Record<string, { suggested: number; active: number; overdue: number }>>({});
 
   // Re-fetch documents whenever the screen gains focus
   useFocusEffect(useCallback(() => { refetch(); }, [refetch]));
@@ -178,10 +182,22 @@ export default function VaultScreen() {
     }, [user?.email])
   );
 
-  // Sync tab when deep-linking to health tab
+  // Per-document action-item counts for the card chips. One request for the whole list —
+  // fetching per card would be one request per card. Action items live on each document's
+  // own screen, so these chips are how a user discovers there is anything to review.
   useFocusEffect(
     useCallback(() => {
-      if (tab === 'health' && !hasSetInitialTab.current) {
+      getObligationCounts()
+        .then((counts) => setObligationCounts(counts.byDocument))
+        .catch(() => { /* non-critical — chips just won't show */ });
+    }, [])
+  );
+
+  // Sync tab when deep-linking to the health tab
+  useFocusEffect(
+    useCallback(() => {
+      if (hasSetInitialTab.current) return;
+      if (tab === 'health') {
         setActiveTab('health');
         hasSetInitialTab.current = true;
       }
@@ -686,6 +702,24 @@ export default function VaultScreen() {
                 </Text>
               </View>
             )}
+
+            {/* Action items live on the document's own screen, so this chip is how a user
+                discovers there is anything to review without opening every document. */}
+            {(() => {
+              const counts = obligationCounts[item.id];
+              if (!counts || (!counts.suggested && !counts.overdue)) return null;
+              const overdue = counts.overdue > 0;
+              return (
+                <View style={[styles.actionItemChip, overdue ? styles.actionItemChipOverdue : styles.actionItemChipPending]}>
+                  <ClipboardCheck size={12} color={overdue ? colors.error[700] : colors.warning[700]} />
+                  <Text style={[styles.actionItemChipText, { color: overdue ? colors.error[700] : colors.warning[700] }]}>
+                    {overdue
+                      ? `${counts.overdue} reminder${counts.overdue === 1 ? '' : 's'} overdue`
+                      : `${counts.suggested} action item${counts.suggested === 1 ? '' : 's'}`}
+                  </Text>
+                </View>
+              );
+            })()}
           </TouchableOpacity>
 
           {/* Divider */}
@@ -1097,6 +1131,31 @@ const styles = StyleSheet.create({
     minWidth: 20,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
+  },
+  // Chip on the document card pointing at that document's action items. Amber for items
+  // waiting to be reviewed (an invitation), red once a reminder is actually overdue.
+  actionItemChip: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    alignSelf: 'flex-start' as const,
+    gap: 5,
+    marginTop: spacing.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+  },
+  actionItemChipPending: {
+    backgroundColor: colors.warning[50],
+    borderColor: colors.warning[200],
+  },
+  actionItemChipOverdue: {
+    backgroundColor: colors.error[50],
+    borderColor: colors.error[200],
+  },
+  actionItemChipText: {
+    fontSize: 11,
+    fontWeight: typography.fontWeight.medium as any,
   },
   pendingBadgeText: {
     fontSize: 10,
