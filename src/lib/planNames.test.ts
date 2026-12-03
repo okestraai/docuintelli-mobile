@@ -14,6 +14,7 @@ describe('planDisplayName', () => {
     expect(planDisplayName(undefined, false)).toBe('Starter');
     expect(planDisplayName('pro', false)).toBe('Premium');
     expect(planDisplayName('family', false)).toBe('Premium with family');
+    expect(planDisplayName('starter', false)).toBe('Starter');
   });
 });
 

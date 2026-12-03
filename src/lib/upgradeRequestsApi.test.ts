@@ -1,4 +1,4 @@
-import { getMyUpgradeRequest, sendUpgradeRequest, UpgradeRequestFailure } from './upgradeRequestsApi';
+import { getMyUpgradeRequest, premiumCardLines, sendUpgradeRequest, UpgradeRequestFailure } from './upgradeRequestsApi';
 
 jest.mock('./config', () => ({ API_BASE: 'https://api.test' }));
 jest.mock('./deviceId', () => ({ getDeviceId: jest.fn().mockResolvedValue('device-1') }));
@@ -34,5 +34,15 @@ describe('Premium requests from the app', () => {
   it('reads the latest request, or null', async () => {
     respond({ success: true, request: null });
     await expect(getMyUpgradeRequest()).resolves.toBeNull();
+  });
+});
+
+describe('premiumCardLines', () => {
+  it('spells out family seats and devices on the Premium card', () => {
+    const lines = premiumCardLines(5, 3, 5);
+    expect(lines).toContain('Family sharing for up to 5 people');
+    expect(lines).toContain('Use it on up to 3 devices (5 with family)');
+    expect(lines).not.toContain('Family sharing');
+    expect(lines[lines.length - 1]).toBe('Priority support');
   });
 });

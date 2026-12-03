@@ -44,6 +44,8 @@ describe('PlansScreen', () => {
     expect(text).toContain('100 AI questions a day');
     expect(text).toContain('1 e-signature request a month');
     expect(text).toContain('Bank links and financial insights');
+    expect(text).toContain('Family sharing for up to 5 people');
+    expect(text).toContain('Use it on up to 3 devices (5 with family)');
     expect(text).not.toMatch(/\$\d/);
   });
 

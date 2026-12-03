@@ -9,12 +9,15 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 import StorageBar from '../StorageBar';
 import { useFreePlan } from '../../lib/freePlan';
+import { DEFAULT_FAMILY_SEATS, useAppConfig } from '../../lib/appConfig';
+import { PLAN_LIMITS } from '../../lib/planLimits';
 import { useAuthStore } from '../../store/authStore';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import {
   PREMIUM_FEATURES,
+  premiumCardLines,
   getMyUpgradeRequest,
   sendUpgradeRequest,
   UpgradeRequestFailure,
@@ -29,6 +32,7 @@ const formatDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, 
 // Shown instead of billing while payments are off: Starter is free, and Premium starts with a contact form.
 export default function PlansScreen({ currentPlan }: { currentPlan?: string }) {
   const facts = useFreePlan();
+  const seats = useAppConfig()?.familySeats ?? DEFAULT_FAMILY_SEATS;
   // Read straight from the store: useAuth subscribes to auth events on every mount.
   const user = useAuthStore((state) => state.user);
   const onPremium = currentPlan === 'pro' || currentPlan === 'family';
@@ -104,7 +108,7 @@ export default function PlansScreen({ currentPlan }: { currentPlan?: string }) {
             <View style={styles.premiumBody}>
               <Text style={styles.plusLine}>Everything in Starter, plus</Text>
               <View style={styles.featureList}>
-                {PREMIUM_FEATURES.map((f) => <Feature key={f.id} text={f.label} tone="premium" />)}
+                {premiumCardLines(seats, PLAN_LIMITS.pro.devices, PLAN_LIMITS.family.devices).map((line) => <Feature key={line} text={line} tone="premium" />)}
               </View>
               {!onPremium && (
                 sent ? <Text style={styles.notice}>Thanks. We’ll get back to you by email.</Text>

@@ -1,5 +1,5 @@
 // The name people see for a plan: while payments are off, free is Starter and pro is Premium.
-const OFF_NAMES: Record<string, string> = { free: 'Starter', pro: 'Premium', family: 'Premium with family', starter: 'Starter (paid)' };
+const OFF_NAMES: Record<string, string> = { free: 'Starter', pro: 'Premium', family: 'Premium with family', starter: 'Starter' };
 
 export function planDisplayName(plan: string | null | undefined, paymentsAreOn: boolean): string {
   const id = plan || 'free';

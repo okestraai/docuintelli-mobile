@@ -15,6 +15,15 @@ export const PREMIUM_FEATURES = [
   { id: 'priority_support', label: 'Priority support' },
 ] as const;
 
+// The Premium card spells out family seats and devices; the request form keeps the shorter list.
+export function premiumCardLines(familySeats: number, premiumDevices: number, familyDevices: number): string[] {
+  return PREMIUM_FEATURES.flatMap((f) => {
+    if (f.id === 'family') return [`Family sharing for up to ${familySeats} people`];
+    if (f.id === 'priority_support') return [`Use it on up to ${premiumDevices} devices (${familyDevices} with family)`, f.label];
+    return [f.label];
+  });
+}
+
 export type PremiumFeature = (typeof PREMIUM_FEATURES)[number]['id'];
 
 export interface UpgradeRequestSummary {
