@@ -334,7 +334,13 @@ export const fieldLabel = (f: SignerField): string =>
   f.label || f.fieldType.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 // ── Vault shares: folders and files a firm shared with me (business DECISIONS D9) ──────────
-export type VaultSharePermission = 'view' | 'full' | 'full_edit';
+export type VaultSharePermission = 'view_watermark' | 'view' | 'full' | 'full_edit';
+
+/** The view-only agreement the recipient must tick before the share opens (wording served by the API). */
+export interface ShareAgreement {
+  version: string;
+  text: string;
+}
 /** How the in-app viewer shows a file ('none' = it can't be previewed). */
 export type ViewAs = 'pdf' | 'image' | 'text' | 'html' | 'none';
 
@@ -350,6 +356,8 @@ export interface SharedVaultItem {
   sharedAt: string;
   documentId: string | null;
   viewAs: ViewAs | null;
+  /** Set until the recipient agrees not to download/copy/share — ask first, then call agreeToShare. */
+  agreement?: ShareAgreement | null;
 }
 
 export interface SharedFolderContents {
@@ -423,6 +431,17 @@ export async function acceptShareInvite(
 }
 
 /** Heartbeat while a shared item is open — lets the firm see who is live, and on which file. */
+/** Record the view-only agreement for a share (the business API refuses to open it until this is done). */
+export async function agreeToShare(shareId: string, version: string): Promise<void> {
+  ensureEnabled();
+  const res = await fetch(`${bizBase()}/shared/items/${encodeURIComponent(shareId)}/agree`, {
+    method: 'POST',
+    headers: await authHeaders(),
+    body: JSON.stringify({ version }),
+  });
+  await handleResponse<{ ok: true }>(res);
+}
+
 export async function sendSharePresence(body: { shareId: string; documentId?: string; folderId?: string }): Promise<void> {
   ensureEnabled();
   await fetch(`${bizBase()}/shared/presence`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify(body) });
