@@ -16,6 +16,12 @@ jest.mock('../lib/businessClientInvite', () => ({
 
 beforeEach(() => jest.clearAllMocks());
 
+describe('routeForLink — shares from other apps', () => {
+  it('sends the iOS share extension link to the start screen, where the share bridge takes over', () => {
+    expect(routeForLink('docuintelli://dataUrl=docuintelliShareKey#text')).toBe('/');
+  });
+});
+
 describe('routeForLink — website links', () => {
   it.each([
     ['https://docuintelli.com/sign/esign-token', '/esign/sign/esign-token'],

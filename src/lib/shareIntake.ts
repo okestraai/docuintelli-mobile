@@ -1,0 +1,85 @@
+// Turns what another app shared into one Explain input, and holds it until the Explain screen takes it.
+import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { ShareIntent, ShareIntentFile } from 'expo-share-intent';
+
+/** Android's text-selection entry marks its hand-off with this title, so the read is counted as "select". */
+export const SELECT_MARKER = 'docuintelli:select';
+
+export type ShareEntry = 'share' | 'select';
+
+export interface SharedImage {
+  uri: string;
+  width: number;
+  height: number;
+}
+
+export interface SharedFile {
+  uri: string;
+  name: string;
+  mimeType: string;
+  size: number | null;
+}
+
+export type PendingShare =
+  | { kind: 'text'; text: string; entry: ShareEntry }
+  | { kind: 'link'; url: string; text?: string; entry: ShareEntry }
+  | { kind: 'images'; images: SharedImage[]; entry: ShareEntry; truncated: boolean }
+  | { kind: 'file'; file: SharedFile; entry: ShareEntry };
+
+const toUri = (path: string) => (/^[a-z]+:\/\//i.test(path) ? path : `file://${path}`);
+const isImage = (f: ShareIntentFile) => /^image\//i.test(f.mimeType ?? '');
+
+/** One input from a share: a document file first, then screenshots, then a link, then text. */
+export function pendingFromShare(intent: ShareIntent | null | undefined, maxImages = Number.MAX_SAFE_INTEGER): PendingShare | null {
+  if (!intent) return null;
+  const entry: ShareEntry = intent.meta?.title === SELECT_MARKER ? 'select' : 'share';
+  const files = (intent.files ?? []).filter((f) => f && f.path);
+
+  const doc = files.find((f) => !isImage(f));
+  if (doc) return { kind: 'file', entry, file: { uri: toUri(doc.path), name: doc.fileName || 'document', mimeType: doc.mimeType ?? '', size: doc.size ?? null } };
+
+  const images = files.filter(isImage);
+  if (images.length) {
+    return {
+      kind: 'images',
+      entry,
+      truncated: images.length > maxImages,
+      images: images.slice(0, maxImages).map((f) => ({ uri: toUri(f.path), width: f.width ?? 0, height: f.height ?? 0 })),
+    };
+  }
+
+  const text = (intent.text ?? '').trim();
+  const url = intent.webUrl?.trim();
+  if (url) return text && text !== url ? { kind: 'link', url, text, entry } : { kind: 'link', url, entry };
+  if (text) return { kind: 'text', text, entry };
+  return null;
+}
+
+interface ShareStore {
+  pending: PendingShare | null;
+  setPending: (share: PendingShare | null) => void;
+  /** Hands the share to the Explain screen once; later calls get nothing. */
+  take: () => PendingShare | null;
+}
+
+export const useShareStore = create<ShareStore>((set, get) => ({
+  pending: null,
+  setPending: (pending) => set({ pending }),
+  take: () => {
+    const share = get().pending;
+    if (share) set({ pending: null });
+    return share;
+  },
+}));
+
+const EXPLAINER_KEY = 'explain.shareExplainerSeen';
+
+/** Whether the one-time explainer before the first share has been accepted on this device. */
+export async function shareExplainerSeen(): Promise<boolean> {
+  return (await AsyncStorage.getItem(EXPLAINER_KEY).catch(() => null)) === '1';
+}
+
+export async function markShareExplainerSeen(): Promise<void> {
+  await AsyncStorage.setItem(EXPLAINER_KEY, '1').catch(() => {});
+}

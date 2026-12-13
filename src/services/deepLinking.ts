@@ -30,6 +30,8 @@ export function routeForLink(url: string): string {
   }
 
   const isWeb = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  // The iOS share extension opens docuintelli://dataUrl=…; the share bridge takes it from the start screen.
+  if (parsed.protocol === `${APP_SCHEME}:` && url.includes('dataUrl=')) return '/';
   if (isWeb && !WEB_HOSTS.has(parsed.hostname)) return '/';
   // Dev-client and other schemes are not ours to rewrite.
   if (!isWeb && parsed.protocol !== `${APP_SCHEME}:`) return url;

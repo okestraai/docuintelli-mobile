@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Info, Link2, Lock, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
+  AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Info, Link2, Lock, Paperclip, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
 } from 'lucide-react-native';
 import GradientIcon from '../ui/GradientIcon';
 import LoadingSpinner from '../ui/LoadingSpinner';
@@ -16,10 +16,12 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, borderRadius } from '../../theme/spacing';
 import {
-  InputMode, RedFlag, retryWhenBusy, ScreenRead, ScreenReaderConfig, ScreenReadFailure, addToScreenRead, askScreenRead, createScreenRead, deleteScreenRead,
+  InputMode, NewReadInput, RedFlag, retryWhenBusy, ScreenRead, ScreenReaderConfig, ScreenReadFailure, addToScreenRead, askScreenRead, createScreenRead, deleteScreenRead,
   getScreenRead, getScreenReaderConfig, newIdempotencyKey, pollDelayMs, saveScreenRead,
 } from '../../lib/screenReadsApi';
 import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
+import { PendingShare, ShareEntry, SharedFile, markShareExplainerSeen, shareExplainerSeen, useShareStore } from '../../lib/shareIntake';
+import { pickExplainFile, readFileBase64, sharedImagesToScreenshots } from '../../lib/explainFiles';
 
 const SEVERITY_STYLE: Record<RedFlag['severity'], { bg: string; border: string; text: string }> = {
   high: { bg: colors.error[50], border: colors.error[200], text: colors.error[700] },
@@ -32,13 +34,31 @@ interface Sent {
   text?: string;
   url?: string;
   shots?: PickedScreenshot[];
+  file?: SharedFile;
+  /** Set when it came from another app's share or text selection. */
+  entry?: ShareEntry;
 }
 
 const MODE_ICON: Record<InputMode, (active: boolean) => React.ReactNode> = {
   text: (a) => <FileText size={14} color={a ? colors.white : colors.primary[700]} />,
   link: (a) => <Link2 size={14} color={a ? colors.white : colors.primary[700]} />,
   screenshots: (a) => <ImagePlus size={14} color={a ? colors.white : colors.primary[700]} />,
+  file: (a) => <Paperclip size={14} color={a ? colors.white : colors.primary[700]} />,
 };
+
+/** A share from another app as a chat message. */
+async function sharedMessage(share: PendingShare, maxImages: number): Promise<Sent> {
+  switch (share.kind) {
+    case 'file':
+      return { file: share.file, entry: share.entry };
+    case 'images':
+      return { shots: await sharedImagesToScreenshots(share.images.slice(0, maxImages)), entry: share.entry };
+    case 'link':
+      return { url: share.url, text: share.text, entry: share.entry };
+    default:
+      return { text: share.text, entry: share.entry };
+  }
+}
 
 const failureMessage = (e: unknown) => (e instanceof ScreenReadFailure ? e.message : 'Something went wrong. Please try again.');
 const needsUpgrade = (e: unknown) => e instanceof ScreenReadFailure && e.upgradeRequired;
@@ -52,6 +72,9 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const [sendError, setSendError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [shots, setShots] = useState<PickedScreenshot[]>([]);
+  const [file, setFile] = useState<SharedFile | null>(null);
+  // A first share waits here until the person has read the explainer.
+  const [heldShare, setHeldShare] = useState<Sent | null>(null);
   const [mode, setMode] = useState<InputMode>('text');
   const inputRef = useRef<TextInput>(null);
   const [busy, setBusy] = useState(false);
@@ -72,6 +95,23 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   useEffect(() => {
     getScreenReaderConfig().then(setConfig).catch((e) => setConfigError(failureMessage(e)));
   }, []);
+
+  // Something shared from another app is sent as soon as the config is in, once.
+  useEffect(() => {
+    if (!config || initialId) return;
+    const share = useShareStore.getState().take();
+    if (!share) return;
+    if (!config.enabled) return;
+    Promise.all([sharedMessage(share, config.limits.max_images), shareExplainerSeen()]).then(([message, seen]) => {
+      if (message.shots) setMode('screenshots');
+      else if (message.file) setMode('file');
+      else if (message.url) setMode('link');
+      if (seen || !config.copy.share_explainer) sendFirst(message);
+      else setHeldShare(message);
+    });
+    // sendFirst reads the latest state itself; this runs once per config.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, initialId]);
 
   const load = useCallback(async () => {
     if (!readId) return;
@@ -115,20 +155,26 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     attemptKey.current = null;
   };
 
-  const toInput = async (message: Sent): Promise<{ text?: string; url?: string; images?: string[] }> => {
-    if (!message.shots) return message.url ? { url: message.url } : { text: message.text };
+  const toInput = async (message: Sent): Promise<NewReadInput> => {
+    const source = message.entry ? { entry: message.entry } : undefined;
+    if (message.file) {
+      const data = await readFileBase64(message.file, config!.limits.max_file_bytes ?? config!.limits.max_request_bytes);
+      if (data === null) throw new ScreenReadFailure('This file is too large to read. Share a shorter part, or the text.', 'SR_TOO_LARGE', 413);
+      return { file: { name: message.file.name, data }, source };
+    }
+    if (!message.shots) return message.url ? { url: message.url, text: message.text, source } : { text: message.text, source };
     const images = await screenshotsToBase64(message.shots, config!.limits.max_image_edge_px);
     const bytes = images.reduce((sum, b) => sum + b.length, 0);
     if (bytes > config!.limits.max_request_bytes) {
       const extra = Math.max(1, Math.ceil(message.shots.length * (1 - config!.limits.max_request_bytes / bytes)));
       throw new ScreenReadFailure(`These screenshots are too large to send together. Remove ${extra} and try again.`, 'SR_TOO_LARGE', 413);
     }
-    return { images };
+    return { images, source };
   };
 
-  const sendFirst = async () => {
-    if (!config || busy || (!draft.trim() && shots.length === 0)) return;
-    const message: Sent = shots.length ? { shots } : mode === 'link' ? { url: draft.trim() } : { text: draft.trim() };
+  const sendFirst = async (shared?: Sent) => {
+    if (!config || busy || (!shared && !draft.trim() && shots.length === 0 && !file)) return;
+    const message: Sent = shared ?? (file ? { file } : shots.length ? { shots } : mode === 'link' ? { url: draft.trim() } : { text: draft.trim() });
     setSent(message);
     setSendError(null);
     setBusy(true);
@@ -140,6 +186,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       const created = await retryWhenBusy(() => createScreenRead(input, key), setBusyNote);
       setDraft('');
       setShots([]);
+      setFile(null);
       attempt.current = 0;
       setStep(0);
       setReadId(created.id);
@@ -154,8 +201,8 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   };
 
   const sendMore = async () => {
-    if (!config || !read || busy || (!draft.trim() && shots.length === 0)) return;
-    const message: Sent = shots.length ? { shots } : { text: draft.trim() };
+    if (!config || !read || busy || (!draft.trim() && shots.length === 0 && !file)) return;
+    const message: Sent = file ? { file } : shots.length ? { shots } : { text: draft.trim() };
     setPendingAdd(message);
     setActionError(null);
     setBusy(true);
@@ -168,6 +215,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       attemptKey.current = null;
       setDraft('');
       setShots([]);
+      setFile(null);
       setAdding(false);
       attempt.current = 0;
       setStep(0);
@@ -267,9 +315,26 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     if (room <= 0) return;
     const picked = await pickScreenshots(room);
     if (picked?.length) {
+      setFile(null);
       setMode('screenshots');
       setShots((prev) => [...prev, ...picked].slice(0, config.limits.max_images));
     }
+  };
+
+  const acceptExplainer = () => {
+    const message = heldShare;
+    setHeldShare(null);
+    markShareExplainerSeen();
+    if (message) sendFirst(message);
+  };
+
+  const addFile = async () => {
+    const picked = await pickExplainFile();
+    if (!picked) return;
+    setShots([]);
+    setDraft('');
+    setMode('file');
+    setFile(picked);
   };
 
   const chooseMode = (next: InputMode) => {
@@ -277,6 +342,11 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       addScreenshots();
       return;
     }
+    if (next === 'file') {
+      addFile();
+      return;
+    }
+    setFile(null);
     setShots([]);
     setMode(next);
     setTimeout(() => inputRef.current?.focus(), 50);
@@ -327,7 +397,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const asking = read?.status === 'ready';
   const showComposer = composing || asking || read?.status === 'processing';
   const takingContent = composing || (asking && adding);
-  const canSend = !busy && (takingContent ? draft.trim().length > 0 || shots.length > 0 : asking && draft.trim().length > 0);
+  const canSend = !busy && (takingContent ? draft.trim().length > 0 || shots.length > 0 || !!file : asking && draft.trim().length > 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -341,7 +411,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
               <Text style={styles.privacyText}>{config.copy.privacy_note}</Text>
             </View>
             {composing && config.copy.quota_text && <Text style={styles.quota} testID="explain-quota">{config.copy.quota_text}</Text>}
-            {composing && !sent && (config.copy.input_modes ?? []).length > 0 && (
+            {composing && !sent && !heldShare && (config.copy.input_modes ?? []).length > 0 && (
               <View style={styles.modes}>
                 {config.copy.input_modes!.map((m) => {
                   const active = m.id === mode;
@@ -362,6 +432,29 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
               </View>
             )}
           </AssistantBubble>
+
+          {heldShare && config.copy.share_explainer && (
+            <>
+              <UserMessage sent={heldShare} read={null} />
+              <AssistantBubble>
+                <Text style={styles.explainerTitle}>{config.copy.share_explainer.title}</Text>
+                {config.copy.share_explainer.points.map((point) => (
+                  <View key={point} style={styles.explainerRow}>
+                    <ShieldCheck size={14} color={colors.primary[700]} />
+                    <Text style={styles.explainerText}>{point}</Text>
+                  </View>
+                ))}
+                <View style={styles.modes}>
+                  <TouchableOpacity style={[styles.mode, styles.modeActive]} onPress={acceptExplainer} accessibilityRole="button" testID="explain-share-continue">
+                    <Text style={[styles.modeText, styles.modeTextActive]}>{config.copy.share_explainer.continue_label}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.mode} onPress={() => setHeldShare(null)} accessibilityRole="button" testID="explain-share-cancel">
+                    <Text style={styles.modeText}>{config.copy.share_explainer.cancel_label}</Text>
+                  </TouchableOpacity>
+                </View>
+              </AssistantBubble>
+            </>
+          )}
 
           {(sent || read) && <UserMessage sent={sent} read={read} />}
           {(read?.added ?? []).map((part, i) => (
@@ -494,6 +587,15 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
 
         {showComposer && (
           <View style={styles.composer}>
+            {takingContent && file && (
+              <View style={styles.fileChip} testID="explain-file">
+                <FileText size={16} color={colors.primary[700]} />
+                <Text style={styles.fileChipText} numberOfLines={1}>{file.name}</Text>
+                <TouchableOpacity onPress={() => setFile(null)} accessibilityLabel={`Remove ${file.name}`} hitSlop={8}>
+                  <X size={14} color={colors.slate[500]} />
+                </TouchableOpacity>
+              </View>
+            )}
             {takingContent && shots.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
                 {shots.map((s, i) => (
@@ -537,13 +639,13 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
                   multiline={!(composing && mode === 'link')}
                   keyboardType={composing && mode === 'link' ? 'url' : 'default'}
                   autoCorrect={!(composing && mode === 'link')}
-                  editable={!busy && read?.status !== 'processing' && shots.length === 0}
+                  editable={!busy && read?.status !== 'processing' && shots.length === 0 && !file}
                   maxLength={takingContent ? config.limits.max_text_chars : config.limits.max_question_chars}
                   autoCapitalize={composing && mode === 'link' ? 'none' : 'sentences'}
                   testID="explain-input"
                 />
               </View>
-              <TouchableOpacity onPress={composing ? sendFirst : adding ? sendMore : ask} disabled={!canSend} accessibilityLabel={composing ? 'Explain' : adding ? 'Add to this read' : 'Ask'} testID="explain-send">
+              <TouchableOpacity onPress={composing ? () => sendFirst() : adding ? sendMore : ask} disabled={!canSend} accessibilityLabel={composing ? 'Explain' : adding ? 'Add to this read' : 'Ask'} testID="explain-send">
                 <LinearGradient
                   colors={canSend ? [...colors.gradient.primary] : [colors.slate[200], colors.slate[200]]}
                   start={{ x: 0, y: 0 }}
@@ -584,6 +686,16 @@ function UserBubble({ children }: { children: React.ReactNode }) {
 
 /** The person's own message: what they just sent, or the API's label for a read reopened later. */
 function UserMessage({ sent, read }: { sent: Sent | null; read: ScreenRead | null }) {
+  if (sent?.file) {
+    return (
+      <UserBubble>
+        <View style={styles.sentFile}>
+          <FileText size={16} color={colors.white} />
+          <Text style={styles.userText} numberOfLines={2}>{sent.file.name}</Text>
+        </View>
+      </UserBubble>
+    );
+  }
   if (sent?.shots?.length) {
     return (
       <View style={styles.userWrap}>
@@ -721,6 +833,7 @@ const styles = StyleSheet.create({
   userBubble: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: borderRadius.xl, borderBottomRightRadius: 4 },
   userText: { fontSize: typography.fontSize.base, color: colors.white, lineHeight: 22 },
   sentShots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 },
+  sentFile: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
   sentShot: { width: 64, height: 112, borderRadius: borderRadius.md, backgroundColor: colors.slate[200] },
 
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
@@ -736,6 +849,9 @@ const styles = StyleSheet.create({
   modeActive: { backgroundColor: colors.primary[600], borderColor: colors.primary[600] },
   modeText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
   modeTextActive: { color: colors.white },
+  explainerTitle: { fontSize: typography.fontSize.base, fontWeight: typography.fontWeight.semibold, color: colors.slate[900], marginBottom: spacing.sm },
+  explainerRow: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', marginTop: 4 },
+  explainerText: { flex: 1, fontSize: typography.fontSize.sm, color: colors.slate[700], lineHeight: 19 },
   privacy: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', marginTop: spacing.sm },
   privacyText: { flex: 1, fontSize: typography.fontSize.xs, color: colors.slate[500], lineHeight: 17 },
   quota: { fontSize: typography.fontSize.xs, color: colors.primary[700], fontWeight: typography.fontWeight.semibold, marginTop: spacing.sm },
@@ -777,6 +893,12 @@ const styles = StyleSheet.create({
 
   composer: { backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.slate[100], paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md },
   thumbs: { gap: spacing.sm, paddingBottom: spacing.sm },
+  fileChip: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', maxWidth: '100%',
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm, marginBottom: spacing.sm,
+    borderRadius: borderRadius.lg, backgroundColor: colors.primary[50], borderWidth: 1, borderColor: colors.primary[200],
+  },
+  fileChipText: { fontSize: typography.fontSize.sm, color: colors.slate[800], flexShrink: 1 },
   thumb: { width: 48, height: 84, borderRadius: borderRadius.sm, overflow: 'hidden', backgroundColor: colors.slate[200] },
   thumbImage: { width: '100%', height: '100%' },
   thumbRemove: { position: 'absolute', top: 3, right: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },

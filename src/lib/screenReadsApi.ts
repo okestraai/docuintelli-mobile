@@ -66,7 +66,7 @@ export interface ScreenReadListItem {
   keep_text?: string;
 }
 
-export type InputMode = 'text' | 'link' | 'screenshots';
+export type InputMode = 'text' | 'link' | 'screenshots' | 'file';
 
 export interface ScreenReaderConfig {
   enabled: boolean;
@@ -74,8 +74,8 @@ export interface ScreenReaderConfig {
   paywall_teaser: boolean;
   retention_hours: number;
   server_ocr_other_scripts: boolean;
-  limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number; max_additions?: number };
-  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string };
+  limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number; max_additions?: number; max_file_bytes?: number };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string } };
 }
 
 /** The only text the app writes itself: what to say when the API can't be reached at all. */
@@ -144,12 +144,16 @@ export interface NewReadInput {
   url?: string;
   /** Base64 JPEG screenshots, already downscaled on the device. */
   images?: string[];
+  /** A shared document; the server works out its type from the bytes. */
+  file?: { name: string; data: string };
+  /** How the content arrived: pasted in the app, shared from another app, or selected text. */
+  source?: { entry: 'paste' | 'share' | 'select'; app?: string };
 }
 
 export async function createScreenRead(input: NewReadInput, idempotencyKey = newIdempotencyKey()): Promise<{ id: string; status: ReadStatus; existing: boolean }> {
   const { data, meta } = await call<{ id: string; status: ReadStatus }>('', {
     method: 'POST',
-    body: JSON.stringify({ ...input, source: { entry: 'paste', platform: platformName() } }),
+    body: JSON.stringify({ ...input, source: { entry: input.source?.entry ?? 'paste', app: input.source?.app, platform: platformName() } }),
     idempotencyKey,
   });
   return { ...data, existing: meta.existing === true };

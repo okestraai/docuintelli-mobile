@@ -3,6 +3,7 @@ import { AppState, View, Text, StyleSheet, Platform, TouchableOpacity } from 're
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ShareIntentProvider } from 'expo-share-intent';
 import NetInfo from '@react-native-community/netinfo';
 import * as WebBrowser from 'expo-web-browser';
 import * as SplashScreen from 'expo-splash-screen';
@@ -28,6 +29,7 @@ import CompromisedDeviceBanner from '../src/components/ui/CompromisedDeviceBanne
 import DunningBanner from '../src/components/ui/DunningBanner';
 import PersistentTabBar from '../src/components/PersistentTabBar';
 import DeviceLimitModal from '../src/components/DeviceLimitModal';
+import ShareIntakeBridge from '../src/components/ShareIntakeBridge';
 import { installDeviceLimitInterceptor } from '../src/lib/deviceLimitInterceptor';
 import { GoalBubbleProvider } from '../src/contexts/GoalBubbleContext';
 import { colors } from '../src/theme/colors';
@@ -263,6 +265,8 @@ export default function RootLayout() {
 
   return (
     <ErrorBoundary>
+    <ShareIntentProvider>
+    <ShareIntakeBridge />
     <SafeAreaProvider>
     <ToastProvider>
     <SubscriptionProvider>
@@ -417,6 +421,7 @@ export default function RootLayout() {
     </SubscriptionProvider>
     </ToastProvider>
     </SafeAreaProvider>
+    </ShareIntentProvider>
     </ErrorBoundary>
   );
 }

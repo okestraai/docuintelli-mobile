@@ -94,7 +94,24 @@
       "expo-web-browser",
       "expo-apple-authentication",
       "expo-secure-store",
-      "expo-updates"
+      "expo-updates",
+      [
+        "expo-share-intent",
+        {
+          "iosShareExtensionName": "DocuIntelli",
+          "iosAppGroupIdentifier": "group.com.docuintelli.app",
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsText": true,
+            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+            "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
+            "NSExtensionActivationSupportsImageWithMaxCount": 20,
+            "NSExtensionActivationSupportsFileWithMaxCount": 5
+          },
+          "androidIntentFilters": ["text/*", "image/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/rtf"],
+          "androidMultiIntentFilters": ["image/*"]
+        }
+      ],
+      "./plugins/withProcessText"
     ],
     "extra": {
       "router": {},
