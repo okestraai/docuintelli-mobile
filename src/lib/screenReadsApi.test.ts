@@ -1,4 +1,4 @@
-import { createScreenRead, getScreenRead, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
+import { createScreenRead, getScreenRead, listScreenReads, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
 
 jest.mock('./config', () => ({ API_BASE: 'https://api.test' }));
 jest.mock('./deviceId', () => ({ getDeviceId: jest.fn().mockResolvedValue('device-1') }));
@@ -55,6 +55,14 @@ describe('Explain this API client', () => {
     const fetch = respond(200, { data: { id: 'a/b', status: 'ready' }, error: null, meta: {} });
     await getScreenRead('a/b');
     expect((fetch.mock.calls[0] as [string])[0]).toBe('https://api.test/api/v1/screen-reads/a%2Fb');
+  });
+});
+
+describe('listScreenReads', () => {
+  it('pages the history with the cursor the API returns', async () => {
+    const fetch = respond(200, { data: [{ id: 'r2', status: 'ready', status_text: '2 red flags' }], error: null, meta: { next_cursor: 'abc=', limit: 20 } });
+    await expect(listScreenReads(20, 'prev/cursor')).resolves.toEqual({ items: [{ id: 'r2', status: 'ready', status_text: '2 red flags' }], nextCursor: 'abc=' });
+    expect((fetch.mock.calls[0] as [string])[0]).toBe('https://api.test/api/v1/screen-reads?limit=20&cursor=prev%2Fcursor');
   });
 });
 

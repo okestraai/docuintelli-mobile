@@ -9,14 +9,6 @@ import { typography } from '../../theme/typography';
 import { spacing, borderRadius } from '../../theme/spacing';
 import { ScreenReaderConfig, ScreenReadListItem, getScreenReaderConfig, listScreenReads } from '../../lib/screenReadsApi';
 
-export function readStatusLine(item: ScreenReadListItem): string {
-  if (item.status === 'processing') return 'Reading…';
-  if (item.status === 'failed') return "Couldn't finish";
-  if (item.status === 'blocked') return 'Ready when you upgrade';
-  const flags = item.red_flag_count ?? 0;
-  return flags === 0 ? 'No red flags' : `${flags} red flag${flags === 1 ? '' : 's'}`;
-}
-
 export default function ExplainCard() {
   const [config, setConfig] = useState<ScreenReaderConfig | null>(null);
   const [recent, setRecent] = useState<ScreenReadListItem[]>([]);
@@ -28,7 +20,7 @@ export default function ExplainCard() {
         .then((c) => live && setConfig(c))
         .catch(() => live && setConfig(null));
       listScreenReads(3)
-        .then((items) => live && setRecent(items))
+        .then(({ items }) => live && setRecent(items))
         .catch(() => undefined);
       return () => {
         live = false;
@@ -53,7 +45,12 @@ export default function ExplainCard() {
 
       {recent.length > 0 && (
         <View style={styles.recent}>
-          <Text style={styles.recentLabel}>Recent reads</Text>
+          <View style={styles.recentHeader}>
+            <Text style={styles.recentLabel}>Recent reads</Text>
+            <TouchableOpacity onPress={() => router.push('/explain/history')} hitSlop={8} testID="dashboard-explain-history">
+              <Text style={styles.seeAll}>See all</Text>
+            </TouchableOpacity>
+          </View>
           {recent.map((item) => (
             <TouchableOpacity key={item.id} style={styles.row} onPress={() => router.push(`/explain/${item.id}`)} testID="dashboard-recent-read">
               {item.status === 'blocked' ? (
@@ -64,8 +61,8 @@ export default function ExplainCard() {
                 <Clock size={16} color={colors.slate[400]} />
               )}
               <View style={styles.text}>
-                <Text style={styles.rowTitle} numberOfLines={1}>{item.title ?? 'Shared document'}</Text>
-                <Text style={styles.rowSub}>{readStatusLine(item)}</Text>
+                <Text style={styles.rowTitle} numberOfLines={1}>{item.title ?? item.source_label}</Text>
+                <Text style={styles.rowSub}>{item.status_text}</Text>
               </View>
               <ChevronRight size={16} color={colors.slate[300]} />
             </TouchableOpacity>
@@ -87,7 +84,9 @@ const styles = StyleSheet.create({
   title: { fontSize: typography.fontSize.base, fontWeight: typography.fontWeight.bold, color: colors.slate[900] },
   subtitle: { fontSize: typography.fontSize.sm, color: colors.slate[500], marginTop: 2, lineHeight: 19 },
   recent: { marginTop: spacing.md, backgroundColor: colors.white, borderRadius: borderRadius.xl, paddingVertical: spacing.xs, borderWidth: 1, borderColor: colors.slate[100] },
-  recentLabel: { fontSize: typography.fontSize.xs, fontWeight: typography.fontWeight.semibold, color: colors.slate[500], textTransform: 'uppercase', letterSpacing: 0.5, paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  recentHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  recentLabel: { fontSize: typography.fontSize.xs, fontWeight: typography.fontWeight.semibold, color: colors.slate[500], textTransform: 'uppercase', letterSpacing: 0.5 },
+  seeAll: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm + 2 },
   rowTitle: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.slate[800] },
   rowSub: { fontSize: typography.fontSize.xs, color: colors.slate[500], marginTop: 1 },

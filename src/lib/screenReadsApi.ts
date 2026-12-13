@@ -30,7 +30,7 @@ export interface ScreenRead {
   created_at: string;
   expires_at: string | null;
   saved_document_id: string | null;
-  source: { entry: string; platform: string; input: 'text' | 'url' | 'images'; url_domain?: string };
+  source: { entry: string; platform: string; input: 'text' | 'url' | 'images'; url_domain?: string; label?: string };
   progress_steps?: string[];
   title?: string;
   doc_kind?: string | null;
@@ -57,7 +57,12 @@ export interface ScreenReadListItem {
   created_at: string;
   expires_at: string | null;
   saved_document_id: string | null;
+  source_label?: string;
+  status_text?: string;
+  keep_text?: string;
 }
+
+export type InputMode = 'text' | 'link' | 'screenshots';
 
 export interface ScreenReaderConfig {
   enabled: boolean;
@@ -66,7 +71,7 @@ export interface ScreenReaderConfig {
   retention_hours: number;
   server_ocr_other_scripts: boolean;
   limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number };
-  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; history_empty?: string };
 }
 
 /** The only text the app writes itself: what to say when the API can't be reached at all. */
@@ -132,8 +137,10 @@ export async function getScreenRead(id: string): Promise<ScreenRead> {
   return (await call<ScreenRead>(`/${encodeURIComponent(id)}`)).data;
 }
 
-export async function listScreenReads(limit = 5): Promise<ScreenReadListItem[]> {
-  return (await call<ScreenReadListItem[]>(`?limit=${limit}`)).data;
+export async function listScreenReads(limit = 5, cursor?: string): Promise<{ items: ScreenReadListItem[]; nextCursor: string | null }> {
+  const query = `?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+  const { data, meta } = await call<ScreenReadListItem[]>(query);
+  return { items: data, nextCursor: typeof meta.next_cursor === 'string' ? meta.next_cursor : null };
 }
 
 export async function getScreenReaderConfig(): Promise<ScreenReaderConfig> {

@@ -1,0 +1,677 @@
+// "Explain something" as a chat: what you share on the right, the plain-English read on the left, then follow-up questions.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Stack, router, useFocusEffect } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  AlertTriangle, CalendarClock, CheckCircle2, FileText, History, ImagePlus, Info, Link2, Lock, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
+} from 'lucide-react-native';
+import GradientIcon from '../ui/GradientIcon';
+import LoadingSpinner from '../ui/LoadingSpinner';
+import ChatMarkdown from '../chat/ChatMarkdown';
+import { colors } from '../../theme/colors';
+import { typography } from '../../theme/typography';
+import { spacing, borderRadius } from '../../theme/spacing';
+import {
+  InputMode, RedFlag, ScreenRead, ScreenReaderConfig, ScreenReadFailure, askScreenRead, createScreenRead, deleteScreenRead,
+  getScreenRead, getScreenReaderConfig, newIdempotencyKey, pollDelayMs, saveScreenRead,
+} from '../../lib/screenReadsApi';
+import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
+
+const SEVERITY_STYLE: Record<RedFlag['severity'], { bg: string; border: string; text: string }> = {
+  high: { bg: colors.error[50], border: colors.error[200], text: colors.error[700] },
+  medium: { bg: colors.warning[50], border: colors.warning[200], text: colors.warning[700] },
+  low: { bg: colors.info[50], border: colors.info[200], text: colors.info[700] },
+};
+
+/** What the person sent, kept on screen while the read is made. */
+interface Sent {
+  text?: string;
+  url?: string;
+  shots?: PickedScreenshot[];
+}
+
+const MODE_ICON: Record<InputMode, (active: boolean) => React.ReactNode> = {
+  text: (a) => <FileText size={14} color={a ? colors.white : colors.primary[700]} />,
+  link: (a) => <Link2 size={14} color={a ? colors.white : colors.primary[700]} />,
+  screenshots: (a) => <ImagePlus size={14} color={a ? colors.white : colors.primary[700]} />,
+};
+
+const failureMessage = (e: unknown) => (e instanceof ScreenReadFailure ? e.message : 'Something went wrong. Please try again.');
+
+export default function ExplainChat({ readId: initialId }: { readId?: string }) {
+  const [config, setConfig] = useState<ScreenReaderConfig | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [readId, setReadId] = useState<string | undefined>(initialId);
+  const [read, setRead] = useState<ScreenRead | null>(null);
+  const [sent, setSent] = useState<Sent | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [shots, setShots] = useState<PickedScreenshot[]>([]);
+  const [mode, setMode] = useState<InputMode>('text');
+  const inputRef = useRef<TextInput>(null);
+  const [busy, setBusy] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [step, setStep] = useState(0);
+  const scrollRef = useRef<ScrollView>(null);
+  const attempt = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One key per message, kept if the same message is sent again so the server never makes two reads.
+  const attemptKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    getScreenReaderConfig().then(setConfig).catch((e) => setConfigError(failureMessage(e)));
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!readId) return;
+    try {
+      const next = await getScreenRead(readId);
+      setRead(next);
+      setSendError(null);
+      if (next.status === 'processing') timer.current = setTimeout(load, pollDelayMs(attempt.current++));
+    } catch (e) {
+      setSendError(failureMessage(e));
+    }
+  }, [readId]);
+
+  // Reloads on focus, so a read blocked by the quota opens by itself after an upgrade (Q-1).
+  useFocusEffect(
+    useCallback(() => {
+      attempt.current = 0;
+      load();
+      return () => {
+        if (timer.current) clearTimeout(timer.current);
+      };
+    }, [load]),
+  );
+
+  useEffect(() => {
+    if (read?.status !== 'processing') return;
+    const last = (read.progress_steps?.length ?? 1) - 1;
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, last)), 2500);
+    return () => clearInterval(t);
+  }, [read?.status, read?.progress_steps?.length]);
+
+  const scrollToEnd = () => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+
+  const startOver = () => {
+    setReadId(undefined);
+    setRead(null);
+    setSent(null);
+    setSendError(null);
+    setActionError(null);
+    setStep(0);
+    attemptKey.current = null;
+  };
+
+  const sendFirst = async () => {
+    if (!config || busy || (!draft.trim() && shots.length === 0)) return;
+    const message: Sent = shots.length ? { shots } : mode === 'link' ? { url: draft.trim() } : { text: draft.trim() };
+    setSent(message);
+    setSendError(null);
+    setBusy(true);
+    attemptKey.current ??= newIdempotencyKey();
+    scrollToEnd();
+    try {
+      let input: { text?: string; url?: string; images?: string[] };
+      if (message.shots) {
+        const images = await screenshotsToBase64(message.shots, config.limits.max_image_edge_px);
+        const bytes = images.reduce((sum, b) => sum + b.length, 0);
+        if (bytes > config.limits.max_request_bytes) {
+          const extra = Math.max(1, Math.ceil(message.shots.length * (1 - config.limits.max_request_bytes / bytes)));
+          throw new ScreenReadFailure(`These screenshots are too large to send together. Remove ${extra} and try again.`, 'SR_TOO_LARGE', 413);
+        }
+        input = { images };
+      } else {
+        input = message.url ? { url: message.url } : { text: message.text };
+      }
+      const created = await createScreenRead(input, attemptKey.current);
+      setDraft('');
+      setShots([]);
+      attempt.current = 0;
+      setStep(0);
+      setReadId(created.id);
+    } catch (e) {
+      setSendError(failureMessage(e));
+    } finally {
+      setBusy(false);
+      scrollToEnd();
+    }
+  };
+
+  const ask = async () => {
+    const question = draft.trim();
+    if (!read || !question || busy) return;
+    setBusy(true);
+    setPendingQuestion(question);
+    setDraft('');
+    setActionError(null);
+    scrollToEnd();
+    try {
+      const entry = await askScreenRead(read.id, question);
+      setRead({ ...read, questions: [...(read.questions ?? []), entry] });
+    } catch (e) {
+      setDraft(question);
+      setActionError(failureMessage(e));
+    } finally {
+      setPendingQuestion(null);
+      setBusy(false);
+      scrollToEnd();
+    }
+  };
+
+  const save = async () => {
+    if (!read) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const documentId = await saveScreenRead(read.id);
+      setRead({ ...read, saved_document_id: documentId, expires_at: null });
+    } catch (e) {
+      setActionError(failureMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = () => {
+    if (!read) return;
+    Alert.alert('Delete this read?', 'It will be removed from DocuIntelli now.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteScreenRead(read.id);
+            router.back();
+          } catch (e) {
+            setActionError(failureMessage(e));
+          }
+        },
+      },
+    ]);
+  };
+
+  const addScreenshots = async () => {
+    if (!config) return;
+    const room = config.limits.max_images - shots.length;
+    if (room <= 0) return;
+    const picked = await pickScreenshots(room);
+    if (picked?.length) {
+      setMode('screenshots');
+      setShots((prev) => [...prev, ...picked].slice(0, config.limits.max_images));
+    }
+  };
+
+  const chooseMode = (next: InputMode) => {
+    if (next === 'screenshots') {
+      addScreenshots();
+      return;
+    }
+    setShots([]);
+    setMode(next);
+    setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
+  const title = read?.status === 'ready' && read.title ? read.title : config?.copy.title ?? 'Explain something';
+  const header = (
+    <Stack.Screen
+      options={{
+        title,
+        headerShown: true,
+        headerRight: () => (
+          <View style={styles.headerActions}>
+            <TouchableOpacity onPress={() => router.push('/explain/history')} accessibilityLabel="Your reads" hitSlop={10} testID="explain-history">
+              <History size={20} color={colors.primary[700]} />
+            </TouchableOpacity>
+            {readId && (
+              <TouchableOpacity onPress={() => router.replace('/explain/new')} accessibilityLabel="New read" hitSlop={10}>
+                <SquarePen size={20} color={colors.primary[700]} />
+              </TouchableOpacity>
+            )}
+          </View>
+        ),
+      }}
+    />
+  );
+
+  if (configError || (config && !config.enabled)) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['bottom']}>
+        {header}
+        <View style={styles.center}>
+          <Text style={styles.centerText}>{configError ?? "Explain isn't available right now."}</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+  if (!config || (initialId && !read && !sendError)) {
+    return (
+      <>
+        {header}
+        <LoadingSpinner fullScreen />
+      </>
+    );
+  }
+
+  const composing = !readId;
+  const asking = read?.status === 'ready';
+  const showComposer = composing || asking || read?.status === 'processing';
+  const canSend = !busy && (composing ? draft.trim().length > 0 || shots.length > 0 : asking && draft.trim().length > 0);
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['bottom']}>
+      {header}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.thread} keyboardShouldPersistTaps="handled" onContentSizeChange={scrollToEnd} testID="explain-thread">
+          <AssistantBubble>
+            <Text style={styles.assistantText}>{config.copy.subtitle}</Text>
+            <View style={styles.privacy}>
+              <ShieldCheck size={14} color={colors.primary[700]} />
+              <Text style={styles.privacyText}>{config.copy.privacy_note}</Text>
+            </View>
+            {composing && config.copy.quota_text && <Text style={styles.quota} testID="explain-quota">{config.copy.quota_text}</Text>}
+            {composing && !sent && (config.copy.input_modes ?? []).length > 0 && (
+              <View style={styles.modes}>
+                {config.copy.input_modes!.map((m) => {
+                  const active = m.id === mode;
+                  return (
+                    <TouchableOpacity
+                      key={m.id}
+                      style={[styles.mode, active && styles.modeActive]}
+                      onPress={() => chooseMode(m.id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      testID={`explain-mode-${m.id}`}
+                    >
+                      {MODE_ICON[m.id]?.(active)}
+                      <Text style={[styles.modeText, active && styles.modeTextActive]}>{m.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </AssistantBubble>
+
+          {(sent || read) && <UserMessage sent={sent} read={read} />}
+
+          {composing && busy && <Typing />}
+          {sendError && (
+            <AssistantBubble tone="error">
+              <Text style={styles.errorText} testID="explain-error">{sendError}</Text>
+            </AssistantBubble>
+          )}
+
+          {read?.status === 'processing' && (
+            <AssistantBubble>
+              {(read.progress_steps ?? ['Reading']).map((label, i) => (
+                <View key={label} style={styles.stepRow}>
+                  {i < step ? <CheckCircle2 size={16} color={colors.primary[600]} /> : i === step ? <LoadingSpinner size="small" /> : <View style={styles.stepDot} />}
+                  <Text style={[styles.stepText, i === step && styles.stepTextActive]}>{label}…</Text>
+                </View>
+              ))}
+              <Text style={styles.hint}>You can leave; it keeps working and shows up in Recent reads.</Text>
+            </AssistantBubble>
+          )}
+
+          {read?.status === 'failed' && read.error && (
+            <AssistantBubble tone="error">
+              <Text style={styles.errorText}>{read.error.message}</Text>
+              <View style={styles.chips}>
+                {read.error.retryable && <Chip label="Try again" onPress={startOver} primary />}
+                <Chip label="Delete" icon={<Trash2 size={14} color={colors.slate[700]} />} onPress={remove} />
+              </View>
+            </AssistantBubble>
+          )}
+
+          {read?.status === 'blocked' && read.error && (
+            <AssistantBubble>
+              <View style={styles.teaserRow}>
+                <Lock size={16} color={colors.warning[700]} />
+                {read.error.details?.teaser && <Text style={styles.teaser}>{read.error.details.teaser.message}</Text>}
+              </View>
+              <Text style={styles.assistantText}>{read.error.message}</Text>
+              <View style={styles.chips}>
+                <Chip label="Upgrade" onPress={() => router.push('/billing')} primary />
+                <Chip label="Not now" onPress={() => router.back()} />
+              </View>
+            </AssistantBubble>
+          )}
+
+          {read?.status === 'ready' && (
+            <>
+              <ResultBubble read={read} />
+              <View style={styles.actionsRow}>
+                {read.saved_document_id ? (
+                  <Chip label="Open in Vault" icon={<Vault size={14} color={colors.white} />} onPress={() => router.push(`/document/${read.saved_document_id}`)} primary />
+                ) : (
+                  <Chip label={saving ? 'Saving…' : 'Save to Vault'} icon={<Vault size={14} color={colors.white} />} onPress={save} primary disabled={saving} />
+                )}
+                <Chip label="Delete" icon={<Trash2 size={14} color={colors.slate[700]} />} onPress={remove} />
+              </View>
+              {(read.questions ?? []).map((q, i) => (
+                <React.Fragment key={i}>
+                  <UserBubble>
+                    <Text style={styles.userText}>{q.question}</Text>
+                  </UserBubble>
+                  <AssistantBubble>
+                    <ChatMarkdown content={q.answer} />
+                  </AssistantBubble>
+                </React.Fragment>
+              ))}
+              {pendingQuestion && (
+                <>
+                  <UserBubble>
+                    <Text style={styles.userText}>{pendingQuestion}</Text>
+                  </UserBubble>
+                  <Typing />
+                </>
+              )}
+              {actionError && (
+                <AssistantBubble tone="error">
+                  <Text style={styles.errorText}>{actionError}</Text>
+                </AssistantBubble>
+              )}
+              <Text style={styles.disclaimer}>{read.disclaimer}</Text>
+            </>
+          )}
+        </ScrollView>
+
+        {showComposer && (
+          <View style={styles.composer}>
+            {composing && shots.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
+                {shots.map((s, i) => (
+                  <View key={`${s.uri}-${i}`} style={styles.thumb}>
+                    <Image source={{ uri: s.uri }} style={styles.thumbImage} />
+                    <TouchableOpacity style={styles.thumbRemove} onPress={() => setShots((prev) => prev.filter((_, j) => j !== i))} accessibilityLabel={`Remove screenshot ${i + 1}`}>
+                      <X size={10} color={colors.white} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+            <View style={styles.inputRow}>
+              {composing && (
+                <TouchableOpacity
+                  style={styles.attach}
+                  onPress={addScreenshots}
+                  disabled={busy || shots.length >= config.limits.max_images}
+                  accessibilityLabel="Add screenshots"
+                  testID="explain-attach"
+                >
+                  <ImagePlus size={20} color={colors.primary[700]} />
+                </TouchableOpacity>
+              )}
+              <View style={styles.inputWrap}>
+                <TextInput
+                  ref={inputRef}
+                  style={styles.input}
+                  value={draft}
+                  onChangeText={setDraft}
+                  placeholder={
+                    read?.status === 'processing'
+                      ? 'Reading…'
+                      : composing
+                        ? config.copy.input_modes?.find((m) => m.id === mode)?.placeholder ?? config.copy.placeholder ?? 'Paste text or a link'
+                        : config.copy.question_placeholder ?? 'Ask about it'
+                  }
+                  placeholderTextColor={colors.slate[400]}
+                  multiline={!(composing && mode === 'link')}
+                  keyboardType={composing && mode === 'link' ? 'url' : 'default'}
+                  autoCorrect={!(composing && mode === 'link')}
+                  editable={!busy && read?.status !== 'processing' && shots.length === 0}
+                  maxLength={composing ? config.limits.max_text_chars : config.limits.max_question_chars}
+                  autoCapitalize={composing && mode === 'link' ? 'none' : 'sentences'}
+                  testID="explain-input"
+                />
+              </View>
+              <TouchableOpacity onPress={composing ? sendFirst : ask} disabled={!canSend} accessibilityLabel={composing ? 'Explain' : 'Ask'} testID="explain-send">
+                <LinearGradient
+                  colors={canSend ? [...colors.gradient.primary] : [colors.slate[200], colors.slate[200]]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.send}
+                >
+                  {busy ? <LoadingSpinner size="small" color={colors.white} /> : <Send size={18} color={canSend ? colors.white : colors.slate[400]} />}
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function AssistantBubble({ children, tone }: { children: React.ReactNode; tone?: 'error' }) {
+  return (
+    <View style={styles.assistantWrap}>
+      <GradientIcon size={28}>
+        <Sparkles size={14} color={colors.white} />
+      </GradientIcon>
+      <View style={[styles.assistantBubble, tone === 'error' && styles.assistantError]}>{children}</View>
+    </View>
+  );
+}
+
+function UserBubble({ children }: { children: React.ReactNode }) {
+  return (
+    <View style={styles.userWrap}>
+      <LinearGradient colors={[...colors.gradient.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.userBubble}>
+        {children}
+      </LinearGradient>
+    </View>
+  );
+}
+
+/** The person's own message: what they just sent, or the API's label for a read reopened later. */
+function UserMessage({ sent, read }: { sent: Sent | null; read: ScreenRead | null }) {
+  if (sent?.shots?.length) {
+    return (
+      <View style={styles.userWrap}>
+        <View style={styles.sentShots}>
+          {sent.shots.slice(0, 6).map((s, i) => (
+            <Image key={`${s.uri}-${i}`} source={{ uri: s.uri }} style={styles.sentShot} />
+          ))}
+        </View>
+      </View>
+    );
+  }
+  return (
+    <UserBubble>
+      <Text style={styles.userText} numberOfLines={8}>{sent?.text ?? sent?.url ?? read?.source.label ?? ''}</Text>
+    </UserBubble>
+  );
+}
+
+function Typing() {
+  return (
+    <AssistantBubble>
+      <View style={styles.typing}>
+        <LoadingSpinner size="small" />
+      </View>
+    </AssistantBubble>
+  );
+}
+
+function Chip({ label, onPress, icon, primary, disabled }: { label: string; onPress: () => void; icon?: React.ReactNode; primary?: boolean; disabled?: boolean }) {
+  return (
+    <TouchableOpacity style={[styles.chip, primary && styles.chipPrimary, disabled && { opacity: 0.6 }]} onPress={onPress} disabled={disabled} accessibilityRole="button">
+      {icon}
+      <Text style={[styles.chipText, primary && styles.chipTextPrimary]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+function ResultBubble({ read }: { read: ScreenRead }) {
+  const minutesSaved = Math.round((read.reading_time_saved_sec ?? 0) / 60);
+  const flags = read.red_flags ?? [];
+  return (
+    <AssistantBubble>
+      <View testID="explain-ready">
+        {(read.banners ?? []).map((b) => (
+          <View key={b.code} style={styles.banner}>
+            <Info size={14} color={colors.info[700]} />
+            <Text style={styles.bannerText}>{b.message}</Text>
+          </View>
+        ))}
+        <Text style={styles.kind}>{read.doc_kind_label ?? read.doc_kind}</Text>
+        <Text style={styles.assistantText}>{read.summary}</Text>
+        {minutesSaved > 0 && <Text style={styles.hint}>About {minutesSaved} min of reading saved</Text>}
+
+        {flags.length > 0 && (
+          <Section title={`Red flags (${flags.length})`}>
+            {flags.map((f, i) => {
+              const s = SEVERITY_STYLE[f.severity];
+              return (
+                <View key={i} style={[styles.flag, { backgroundColor: s.bg, borderColor: s.border }]} testID="explain-red-flag">
+                  <View style={styles.flagHeader}>
+                    <AlertTriangle size={14} color={s.text} />
+                    <Text style={[styles.flagTitle, { color: s.text }]}>{f.category_label}</Text>
+                    <Text style={[styles.flagSeverity, { color: s.text }]}>{f.severity.toUpperCase()}</Text>
+                  </View>
+                  <Text style={styles.flagQuote}>“{f.clause_quote}”</Text>
+                  <Text style={styles.flagWhy}>{f.why_it_matters}</Text>
+                </View>
+              );
+            })}
+          </Section>
+        )}
+
+        {(read.key_points ?? []).length > 0 && (
+          <Section title={"What you're agreeing to"}>
+            {read.key_points!.map((p, i) => (
+              <Text key={i} style={styles.point}>• {p}</Text>
+            ))}
+          </Section>
+        )}
+
+        {(read.obligations ?? []).length > 0 && (
+          <Section title="Key dates and money">
+            {read.obligations!.map((o, i) => (
+              <View key={i} style={styles.obligation}>
+                <CalendarClock size={14} color={colors.primary[700]} />
+                <Text style={styles.point}>
+                  {o.what}
+                  {o.when ? ` · ${o.when}` : ''}
+                  {o.amount ? ` · ${o.amount}` : ''}
+                </Text>
+              </View>
+            ))}
+          </Section>
+        )}
+
+        {(read.opt_outs ?? []).length > 0 && (
+          <Section title="How to opt out or cancel">
+            {read.opt_outs!.map((o, i) => (
+              <Text key={i} style={styles.point}>• {o}</Text>
+            ))}
+          </Section>
+        )}
+      </View>
+    </AssistantBubble>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.slate[50] },
+  flex: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing['2xl'] },
+  centerText: { fontSize: typography.fontSize.base, color: colors.slate[700], textAlign: 'center' },
+  thread: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xl },
+
+  assistantWrap: { alignSelf: 'flex-start', maxWidth: '92%', flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
+  assistantBubble: {
+    flexShrink: 1, backgroundColor: colors.white, paddingHorizontal: spacing.lg, paddingVertical: spacing.md,
+    borderRadius: borderRadius.xl, borderTopLeftRadius: 4, borderWidth: 1, borderColor: colors.slate[200],
+    shadowColor: colors.black, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 3, elevation: 1,
+  },
+  assistantError: { borderColor: colors.error[200], backgroundColor: colors.error[50] },
+  assistantText: { fontSize: typography.fontSize.base, color: colors.slate[800], lineHeight: 22 },
+  errorText: { fontSize: typography.fontSize.base, color: colors.error[700], lineHeight: 22 },
+
+  userWrap: { alignSelf: 'flex-end', maxWidth: '82%' },
+  userBubble: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: borderRadius.xl, borderBottomRightRadius: 4 },
+  userText: { fontSize: typography.fontSize.base, color: colors.white, lineHeight: 22 },
+  sentShots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 },
+  sentShot: { width: 64, height: 112, borderRadius: borderRadius.md, backgroundColor: colors.slate[200] },
+
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  modes: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
+  mode: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    borderRadius: borderRadius.full, borderWidth: 1, borderColor: colors.primary[200], backgroundColor: colors.primary[50],
+  },
+  modeActive: { backgroundColor: colors.primary[600], borderColor: colors.primary[600] },
+  modeText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
+  modeTextActive: { color: colors.white },
+  privacy: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', marginTop: spacing.sm },
+  privacyText: { flex: 1, fontSize: typography.fontSize.xs, color: colors.slate[500], lineHeight: 17 },
+  quota: { fontSize: typography.fontSize.xs, color: colors.primary[700], fontWeight: typography.fontWeight.semibold, marginTop: spacing.sm },
+  hint: { fontSize: typography.fontSize.xs, color: colors.slate[500], marginTop: spacing.sm },
+  typing: { paddingVertical: 2, alignItems: 'flex-start' },
+
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 3 },
+  stepDot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: colors.slate[300] },
+  stepText: { fontSize: typography.fontSize.sm, color: colors.slate[500] },
+  stepTextActive: { color: colors.slate[900], fontWeight: typography.fontWeight.semibold },
+
+  teaserRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', marginBottom: spacing.xs },
+  teaser: { flex: 1, fontSize: typography.fontSize.base, fontWeight: typography.fontWeight.bold, color: colors.slate[900] },
+
+  banner: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', backgroundColor: colors.info[50], borderRadius: borderRadius.md, padding: spacing.sm, marginBottom: spacing.sm },
+  bannerText: { flex: 1, color: colors.info[800], fontSize: typography.fontSize.xs, lineHeight: 17 },
+  kind: { fontSize: 11, fontWeight: typography.fontWeight.bold, color: colors.primary[700], textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: spacing.xs },
+  section: { marginTop: spacing.lg },
+  sectionTitle: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.bold, color: colors.slate[900], marginBottom: spacing.sm },
+  flag: { borderWidth: 1, borderRadius: borderRadius.lg, padding: spacing.md, marginBottom: spacing.sm },
+  flagHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: spacing.xs },
+  flagTitle: { flex: 1, fontWeight: typography.fontWeight.semibold, fontSize: typography.fontSize.sm },
+  flagSeverity: { fontSize: 10, fontWeight: typography.fontWeight.bold, letterSpacing: 0.6 },
+  flagQuote: { fontStyle: 'italic', color: colors.slate[800], fontSize: typography.fontSize.sm, lineHeight: 20, marginBottom: spacing.xs },
+  flagWhy: { color: colors.slate[700], fontSize: typography.fontSize.sm, lineHeight: 20 },
+  point: { flex: 1, color: colors.slate[800], fontSize: typography.fontSize.sm, lineHeight: 21, marginBottom: spacing.xs },
+  obligation: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
+
+  actionsRow: { flexDirection: 'row', gap: spacing.sm, paddingLeft: 36, flexWrap: 'wrap' },
+  chips: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md, flexWrap: 'wrap' },
+  chip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    borderRadius: borderRadius.full, borderWidth: 1, borderColor: colors.slate[300], backgroundColor: colors.white,
+  },
+  chipPrimary: { backgroundColor: colors.primary[600], borderColor: colors.primary[600] },
+  chipText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.slate[700] },
+  chipTextPrimary: { color: colors.white },
+  disclaimer: { fontSize: 11, color: colors.slate[400], textAlign: 'center', marginTop: spacing.sm },
+
+  composer: { backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.slate[100], paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md },
+  thumbs: { gap: spacing.sm, paddingBottom: spacing.sm },
+  thumb: { width: 48, height: 84, borderRadius: borderRadius.sm, overflow: 'hidden', backgroundColor: colors.slate[200] },
+  thumbImage: { width: '100%', height: '100%' },
+  thumbRemove: { position: 'absolute', top: 3, right: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
+  attach: { width: 42, height: 42, borderRadius: borderRadius.xl, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary[50] },
+  inputWrap: { flex: 1, backgroundColor: colors.slate[50], borderRadius: borderRadius.xl, borderWidth: 1, borderColor: colors.slate[200] },
+  input: {
+    paddingHorizontal: spacing.lg, paddingTop: Platform.OS === 'ios' ? spacing.md : spacing.sm, paddingBottom: Platform.OS === 'ios' ? spacing.md : spacing.sm,
+    fontSize: typography.fontSize.base, color: colors.slate[900], maxHeight: 140, minHeight: 42,
+  },
+  send: { width: 42, height: 42, borderRadius: borderRadius.xl, alignItems: 'center', justifyContent: 'center' },
+});

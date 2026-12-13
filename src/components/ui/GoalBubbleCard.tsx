@@ -51,7 +51,8 @@ const MINIMIZED_SIZE = 44;
 
 // Screens where bubble should be hidden
 const HIDDEN_ON = ['/', '/index', '/login', '/signup', '/forgot-password'];
-const HIDDEN_PREFIXES = ['/(auth)', '/esign', '/settings'];
+// The Explain chat keeps its composer clear.
+const HIDDEN_PREFIXES = ['/(auth)', '/esign', '/settings', '/explain'];
 
 export default function GoalBubbleCard() {
   const pathname = usePathname();
