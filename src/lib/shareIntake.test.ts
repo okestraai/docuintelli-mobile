@@ -1,5 +1,11 @@
-import { pendingFromShare, SELECT_MARKER, useShareStore } from './shareIntake';
+import { markShareExplainerSeen, pendingFromShare, SELECT_MARKER, shareExplainerSeen, useShareStore } from './shareIntake';
 import type { ShareIntent, ShareIntentFile } from 'expo-share-intent';
+
+const mockStore = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: async (key: string) => mockStore.get(key) ?? null,
+  setItem: async (key: string, value: string) => void mockStore.set(key, value),
+}));
 
 const intent = (over: Partial<ShareIntent>): ShareIntent => ({ files: null, type: null, webUrl: null, text: null, ...over });
 const file = (over: Partial<ShareIntentFile>): ShareIntentFile => ({
@@ -45,4 +51,10 @@ describe('useShareStore', () => {
     expect(useShareStore.getState().take()).toEqual({ kind: 'text', text: 'x', entry: 'share' });
     expect(useShareStore.getState().take()).toBeNull();
   });
+});
+
+test('the share explainer is remembered once seen', async () => {
+  expect(await shareExplainerSeen()).toBe(false);
+  await markShareExplainerSeen();
+  expect(await shareExplainerSeen()).toBe(true);
 });
