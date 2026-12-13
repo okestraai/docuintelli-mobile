@@ -16,7 +16,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, borderRadius } from '../../theme/spacing';
 import {
-  InputMode, RedFlag, ScreenRead, ScreenReaderConfig, ScreenReadFailure, addToScreenRead, askScreenRead, createScreenRead, deleteScreenRead,
+  InputMode, RedFlag, retryWhenBusy, ScreenRead, ScreenReaderConfig, ScreenReadFailure, addToScreenRead, askScreenRead, createScreenRead, deleteScreenRead,
   getScreenRead, getScreenReaderConfig, newIdempotencyKey, pollDelayMs, saveScreenRead,
 } from '../../lib/screenReadsApi';
 import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
@@ -41,6 +41,7 @@ const MODE_ICON: Record<InputMode, (active: boolean) => React.ReactNode> = {
 };
 
 const failureMessage = (e: unknown) => (e instanceof ScreenReadFailure ? e.message : 'Something went wrong. Please try again.');
+const needsUpgrade = (e: unknown) => e instanceof ScreenReadFailure && e.upgradeRequired;
 
 export default function ExplainChat({ readId: initialId }: { readId?: string }) {
   const [config, setConfig] = useState<ScreenReaderConfig | null>(null);
@@ -58,6 +59,8 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const [adding, setAdding] = useState(false);
   const [pendingAdd, setPendingAdd] = useState<Sent | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [busyNote, setBusyNote] = useState<string | null>(null);
+  const [upgradeOffer, setUpgradeOffer] = useState(false);
   const [saving, setSaving] = useState(false);
   const [step, setStep] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
@@ -133,7 +136,8 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     scrollToEnd();
     try {
       const input = await toInput(message);
-      const created = await createScreenRead(input, attemptKey.current);
+      const key = attemptKey.current;
+      const created = await retryWhenBusy(() => createScreenRead(input, key), setBusyNote);
       setDraft('');
       setShots([]);
       attempt.current = 0;
@@ -141,7 +145,9 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       setReadId(created.id);
     } catch (e) {
       setSendError(failureMessage(e));
+      setUpgradeOffer(needsUpgrade(e));
     } finally {
+      setBusyNote(null);
       setBusy(false);
       scrollToEnd();
     }
@@ -156,7 +162,9 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     attemptKey.current ??= newIdempotencyKey();
     scrollToEnd();
     try {
-      await addToScreenRead(read.id, await toInput(message), attemptKey.current);
+      const input = await toInput(message);
+      const key = attemptKey.current;
+      await retryWhenBusy(() => addToScreenRead(read.id, input, key), setBusyNote);
       attemptKey.current = null;
       setDraft('');
       setShots([]);
@@ -166,7 +174,9 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       await load();
     } catch (e) {
       setActionError(failureMessage(e));
+      setUpgradeOffer(needsUpgrade(e));
     } finally {
+      setBusyNote(null);
       setPendingAdd(null);
       setBusy(false);
       scrollToEnd();
@@ -207,6 +217,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     } catch (e) {
       setDraft(question);
       setActionError(failureMessage(e));
+      setUpgradeOffer(needsUpgrade(e));
     } finally {
       setPendingQuestion(null);
       setBusy(false);
@@ -223,6 +234,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       setRead({ ...read, saved_document_id: documentId, expires_at: null });
     } catch (e) {
       setActionError(failureMessage(e));
+      setUpgradeOffer(needsUpgrade(e));
     } finally {
       setSaving(false);
     }
@@ -241,6 +253,8 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
             router.back();
           } catch (e) {
             setActionError(failureMessage(e));
+            setUpgradeOffer(needsUpgrade(e));
+      setUpgradeOffer(needsUpgrade(e));
           }
         },
       },
@@ -357,9 +371,19 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
           ))}
 
           {composing && busy && <Typing />}
+          {busyNote && (
+            <AssistantBubble>
+              <Text style={styles.assistantText} testID="explain-busy">{busyNote}</Text>
+            </AssistantBubble>
+          )}
           {sendError && (
             <AssistantBubble tone="error">
               <Text style={styles.errorText} testID="explain-error">{sendError}</Text>
+              {upgradeOffer && (
+                <View style={styles.chips}>
+                  <Chip label="Upgrade" onPress={() => router.push('/billing')} primary />
+                </View>
+              )}
             </AssistantBubble>
           )}
 
@@ -379,7 +403,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
             <AssistantBubble tone="error">
               <Text style={styles.errorText}>{read.error.message}</Text>
               <View style={styles.chips}>
-                {read.error.retryable && <Chip label="Try again" onPress={startOver} primary />}
+                {read.error.retryable ? <Chip label="Try again" onPress={startOver} primary /> : <Chip label="Try another way" onPress={startOver} primary />}
                 <Chip label="Delete" icon={<Trash2 size={14} color={colors.slate[700]} />} onPress={remove} />
               </View>
             </AssistantBubble>
@@ -455,6 +479,12 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
               {actionError && (
                 <AssistantBubble tone="error">
                   <Text style={styles.errorText}>{actionError}</Text>
+                  {upgradeOffer && (
+                    <View style={styles.chips}>
+                      <Chip label="Upgrade" onPress={() => router.push('/billing')} primary />
+                      <Chip label="Keep as a read" onPress={() => setActionError(null)} />
+                    </View>
+                  )}
                 </AssistantBubble>
               )}
               <Text style={styles.disclaimer}>{read.disclaimer}</Text>

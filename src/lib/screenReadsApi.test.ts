@@ -1,4 +1,4 @@
-import { addToScreenRead, createScreenRead, getScreenRead, listScreenReads, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
+import { retryWhenBusy, addToScreenRead, createScreenRead, getScreenRead, listScreenReads, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
 
 jest.mock('./config', () => ({ API_BASE: 'https://api.test' }));
 jest.mock('./deviceId', () => ({ getDeviceId: jest.fn().mockResolvedValue('device-1') }));
@@ -66,6 +66,30 @@ describe('addToScreenRead', () => {
     expect(url).toBe('https://api.test/api/v1/screen-reads/r1/additions');
     expect(JSON.parse(String(init.body))).toEqual({ text: 'The rest.' });
     expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe('key-12345678');
+  });
+});
+
+describe('plan limits and busy retries', () => {
+  it('marks a plan-limit answer as needing an upgrade', async () => {
+    respond(403, { error: 'Document limit reached', code: 'DOCUMENT_LIMIT_EXCEEDED', message: "You've reached your starter plan limit of 30 documents.", upgrade_required: true });
+    await expect(addToScreenRead('r1', { text: 'x' })).rejects.toMatchObject({ code: 'DOCUMENT_LIMIT_EXCEEDED', upgradeRequired: true, message: expect.stringContaining('30 documents') });
+  });
+
+  it('waits out a rate limit, says how long, and tries again', async () => {
+    const run = jest.fn()
+      .mockRejectedValueOnce(new ScreenReadFailure('Busy. Trying again in a moment.', 'SR_RATE_LIMITED', 429, 20))
+      .mockResolvedValueOnce('ok');
+    const notes: string[] = [];
+    const waits: number[] = [];
+    await expect(retryWhenBusy(run, (m) => notes.push(m), async (ms) => { waits.push(ms); })).resolves.toBe('ok');
+    expect(notes).toEqual(['Busy. Trying again in a moment. (20s)']);
+    expect(waits).toEqual([20_000]);
+  });
+
+  it('does not retry other errors', async () => {
+    const run = jest.fn().mockRejectedValue(new ScreenReadFailure('Nope', 'SR_VALIDATION', 400));
+    await expect(retryWhenBusy(run, () => undefined, async () => undefined)).rejects.toMatchObject({ code: 'SR_VALIDATION' });
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -82,8 +82,24 @@ export interface ScreenReaderConfig {
 export const OFFLINE_MESSAGE = "You're offline or we couldn't reach DocuIntelli. Check your connection and try again.";
 
 export class ScreenReadFailure extends Error {
-  constructor(message: string, public code: string, public status: number, public retryAfterSec?: number, public details?: ScreenReadError['details']) {
+  constructor(message: string, public code: string, public status: number, public retryAfterSec?: number, public details?: ScreenReadError['details'], public upgradeRequired = false) {
     super(message);
+  }
+}
+
+const MAX_BUSY_RETRIES = 3;
+
+/** Waits out a rate limit and tries again by itself (Q-3), telling the person how long. */
+export async function retryWhenBusy<T>(run: () => Promise<T>, onWait: (message: string) => void, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<T> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await run();
+    } catch (e) {
+      if (!(e instanceof ScreenReadFailure) || e.code !== 'SR_RATE_LIMITED' || tries >= MAX_BUSY_RETRIES) throw e;
+      const sec = e.retryAfterSec ?? 20;
+      onWait(`${e.message} (${sec}s)`);
+      await wait(sec * 1000);
+    }
   }
 }
 
@@ -107,7 +123,9 @@ async function call<T>(path: string, init: RequestInit & { idempotencyKey?: stri
     // Screen-read errors use { error: { code, message } }; older middleware answers { code, message }.
     const err = body?.error && typeof body.error === 'object' ? body.error : body;
     const retryAfter = Number(res.headers.get('Retry-After')) || undefined;
-    throw new ScreenReadFailure(err?.message || (typeof body?.error === 'string' ? body.error : OFFLINE_MESSAGE), err?.code || `HTTP_${res.status}`, res.status, retryAfter, err?.details);
+    // Plan limits (documents, tokens, AI questions) say upgrade_required, so the chat can offer Upgrade.
+    const upgrade = body?.upgrade_required === true || err?.code === 'SR_QUOTA_EXCEEDED';
+    throw new ScreenReadFailure(err?.message || (typeof body?.error === 'string' ? body.error : OFFLINE_MESSAGE), err?.code || `HTTP_${res.status}`, res.status, retryAfter, err?.details, upgrade);
   }
   return { data: body.data as T, meta: body.meta ?? {} };
 }
