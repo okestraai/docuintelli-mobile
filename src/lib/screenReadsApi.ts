@@ -45,6 +45,10 @@ export interface ScreenRead {
   reading_time_saved_sec?: number;
   banners?: { code: string; message: string }[];
   questions?: { question: string; answer: string; asked_at: string }[];
+  keep_text?: string;
+  added?: { input: 'text' | 'url' | 'images'; label: string }[];
+  add_more?: { allowed: boolean; reason: string | null };
+  add_error?: ScreenReadError | null;
 }
 
 export interface ScreenReadListItem {
@@ -70,8 +74,8 @@ export interface ScreenReaderConfig {
   paywall_teaser: boolean;
   retention_hours: number;
   server_ocr_other_scripts: boolean;
-  limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number };
-  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; history_empty?: string };
+  limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number; max_additions?: number };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string };
 }
 
 /** The only text the app writes itself: what to say when the API can't be reached at all. */
@@ -135,6 +139,12 @@ export async function createScreenRead(input: NewReadInput, idempotencyKey = new
 
 export async function getScreenRead(id: string): Promise<ScreenRead> {
   return (await call<ScreenRead>(`/${encodeURIComponent(id)}`)).data;
+}
+
+/** Adds the rest of the same document to a ready read; it is read again as one and still counts as one read. */
+export async function addToScreenRead(id: string, input: NewReadInput, idempotencyKey = newIdempotencyKey()): Promise<{ id: string; status: ReadStatus; existing: boolean }> {
+  const { data, meta } = await call<{ id: string; status: ReadStatus }>(`/${encodeURIComponent(id)}/additions`, { method: 'POST', body: JSON.stringify(input), idempotencyKey });
+  return { ...data, existing: meta.existing === true };
 }
 
 export async function listScreenReads(limit = 5, cursor?: string): Promise<{ items: ScreenReadListItem[]; nextCursor: string | null }> {

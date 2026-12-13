@@ -1,4 +1,4 @@
-import { createScreenRead, getScreenRead, listScreenReads, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
+import { addToScreenRead, createScreenRead, getScreenRead, listScreenReads, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
 
 jest.mock('./config', () => ({ API_BASE: 'https://api.test' }));
 jest.mock('./deviceId', () => ({ getDeviceId: jest.fn().mockResolvedValue('device-1') }));
@@ -55,6 +55,17 @@ describe('Explain this API client', () => {
     const fetch = respond(200, { data: { id: 'a/b', status: 'ready' }, error: null, meta: {} });
     await getScreenRead('a/b');
     expect((fetch.mock.calls[0] as [string])[0]).toBe('https://api.test/api/v1/screen-reads/a%2Fb');
+  });
+});
+
+describe('addToScreenRead', () => {
+  it('posts the added part to the read with its own key', async () => {
+    const fetch = respond(202, { data: { id: 'r1', status: 'processing' }, error: null, meta: { existing: false } });
+    await expect(addToScreenRead('r1', { text: 'The rest.' }, 'key-12345678')).resolves.toEqual({ id: 'r1', status: 'processing', existing: false });
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test/api/v1/screen-reads/r1/additions');
+    expect(JSON.parse(String(init.body))).toEqual({ text: 'The rest.' });
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe('key-12345678');
   });
 });
 

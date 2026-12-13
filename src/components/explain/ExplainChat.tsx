@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  AlertTriangle, CalendarClock, CheckCircle2, FileText, History, ImagePlus, Info, Link2, Lock, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
+  AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Info, Link2, Lock, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
 } from 'lucide-react-native';
 import GradientIcon from '../ui/GradientIcon';
 import LoadingSpinner from '../ui/LoadingSpinner';
@@ -16,7 +16,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, borderRadius } from '../../theme/spacing';
 import {
-  InputMode, RedFlag, ScreenRead, ScreenReaderConfig, ScreenReadFailure, askScreenRead, createScreenRead, deleteScreenRead,
+  InputMode, RedFlag, ScreenRead, ScreenReaderConfig, ScreenReadFailure, addToScreenRead, askScreenRead, createScreenRead, deleteScreenRead,
   getScreenRead, getScreenReaderConfig, newIdempotencyKey, pollDelayMs, saveScreenRead,
 } from '../../lib/screenReadsApi';
 import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
@@ -55,6 +55,8 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const inputRef = useRef<TextInput>(null);
   const [busy, setBusy] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [pendingAdd, setPendingAdd] = useState<Sent | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [step, setStep] = useState(0);
@@ -110,6 +112,17 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     attemptKey.current = null;
   };
 
+  const toInput = async (message: Sent): Promise<{ text?: string; url?: string; images?: string[] }> => {
+    if (!message.shots) return message.url ? { url: message.url } : { text: message.text };
+    const images = await screenshotsToBase64(message.shots, config!.limits.max_image_edge_px);
+    const bytes = images.reduce((sum, b) => sum + b.length, 0);
+    if (bytes > config!.limits.max_request_bytes) {
+      const extra = Math.max(1, Math.ceil(message.shots.length * (1 - config!.limits.max_request_bytes / bytes)));
+      throw new ScreenReadFailure(`These screenshots are too large to send together. Remove ${extra} and try again.`, 'SR_TOO_LARGE', 413);
+    }
+    return { images };
+  };
+
   const sendFirst = async () => {
     if (!config || busy || (!draft.trim() && shots.length === 0)) return;
     const message: Sent = shots.length ? { shots } : mode === 'link' ? { url: draft.trim() } : { text: draft.trim() };
@@ -119,18 +132,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     attemptKey.current ??= newIdempotencyKey();
     scrollToEnd();
     try {
-      let input: { text?: string; url?: string; images?: string[] };
-      if (message.shots) {
-        const images = await screenshotsToBase64(message.shots, config.limits.max_image_edge_px);
-        const bytes = images.reduce((sum, b) => sum + b.length, 0);
-        if (bytes > config.limits.max_request_bytes) {
-          const extra = Math.max(1, Math.ceil(message.shots.length * (1 - config.limits.max_request_bytes / bytes)));
-          throw new ScreenReadFailure(`These screenshots are too large to send together. Remove ${extra} and try again.`, 'SR_TOO_LARGE', 413);
-        }
-        input = { images };
-      } else {
-        input = message.url ? { url: message.url } : { text: message.text };
-      }
+      const input = await toInput(message);
       const created = await createScreenRead(input, attemptKey.current);
       setDraft('');
       setShots([]);
@@ -143,6 +145,52 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       setBusy(false);
       scrollToEnd();
     }
+  };
+
+  const sendMore = async () => {
+    if (!config || !read || busy || (!draft.trim() && shots.length === 0)) return;
+    const message: Sent = shots.length ? { shots } : { text: draft.trim() };
+    setPendingAdd(message);
+    setActionError(null);
+    setBusy(true);
+    attemptKey.current ??= newIdempotencyKey();
+    scrollToEnd();
+    try {
+      await addToScreenRead(read.id, await toInput(message), attemptKey.current);
+      attemptKey.current = null;
+      setDraft('');
+      setShots([]);
+      setAdding(false);
+      attempt.current = 0;
+      setStep(0);
+      await load();
+    } catch (e) {
+      setActionError(failureMessage(e));
+    } finally {
+      setPendingAdd(null);
+      setBusy(false);
+      scrollToEnd();
+    }
+  };
+
+  const startAdding = () => {
+    setAdding(true);
+    setActionError(null);
+    attemptKey.current = null;
+    scrollToEnd();
+  };
+
+  // Focus once the Add more chip has gone, or the keyboard closes again as it unmounts.
+  useEffect(() => {
+    if (!adding) return;
+    const t = setTimeout(() => inputRef.current?.focus(), 300);
+    return () => clearTimeout(t);
+  }, [adding]);
+
+  const cancelAdding = () => {
+    setAdding(false);
+    setShots([]);
+    setDraft('');
   };
 
   const ask = async () => {
@@ -264,7 +312,8 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const composing = !readId;
   const asking = read?.status === 'ready';
   const showComposer = composing || asking || read?.status === 'processing';
-  const canSend = !busy && (composing ? draft.trim().length > 0 || shots.length > 0 : asking && draft.trim().length > 0);
+  const takingContent = composing || (asking && adding);
+  const canSend = !busy && (takingContent ? draft.trim().length > 0 || shots.length > 0 : asking && draft.trim().length > 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -301,6 +350,11 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
           </AssistantBubble>
 
           {(sent || read) && <UserMessage sent={sent} read={read} />}
+          {(read?.added ?? []).map((part, i) => (
+            <UserBubble key={`added-${i}`}>
+              <Text style={styles.userText}>{part.label}</Text>
+            </UserBubble>
+          ))}
 
           {composing && busy && <Typing />}
           {sendError && (
@@ -354,8 +408,22 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
                 ) : (
                   <Chip label={saving ? 'Saving…' : 'Save to Vault'} icon={<Vault size={14} color={colors.white} />} onPress={save} primary disabled={saving} />
                 )}
+                {read.add_more?.allowed && !adding && (
+                  <Chip label={config.copy.add_more_label ?? 'Add more'} icon={<FilePlus size={14} color={colors.slate[700]} />} onPress={startAdding} />
+                )}
                 <Chip label="Delete" icon={<Trash2 size={14} color={colors.slate[700]} />} onPress={remove} />
               </View>
+              {read.keep_text && (
+                <View style={[styles.keep, read.saved_document_id ? styles.keepSaved : null]} testID="explain-keep">
+                  {read.saved_document_id ? <Vault size={12} color={colors.primary[700]} /> : <Clock size={12} color={colors.slate[500]} />}
+                  <Text style={[styles.keepText, read.saved_document_id ? styles.keepTextSaved : null]}>{read.keep_text}</Text>
+                </View>
+              )}
+              {read.add_error && (
+                <AssistantBubble tone="error">
+                  <Text style={styles.errorText}>{read.add_error.message}</Text>
+                </AssistantBubble>
+              )}
               {(read.questions ?? []).map((q, i) => (
                 <React.Fragment key={i}>
                   <UserBubble>
@@ -374,6 +442,16 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
                   <Typing />
                 </>
               )}
+              {adding && (
+                <AssistantBubble>
+                  <Text style={styles.assistantText}>{config.copy.add_more_hint}</Text>
+                  <View style={styles.chips}>
+                    <Chip label="Cancel" onPress={cancelAdding} />
+                  </View>
+                </AssistantBubble>
+              )}
+              {pendingAdd && <UserMessage sent={pendingAdd} read={null} />}
+              {pendingAdd && <Typing />}
               {actionError && (
                 <AssistantBubble tone="error">
                   <Text style={styles.errorText}>{actionError}</Text>
@@ -386,7 +464,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
 
         {showComposer && (
           <View style={styles.composer}>
-            {composing && shots.length > 0 && (
+            {takingContent && shots.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
                 {shots.map((s, i) => (
                   <View key={`${s.uri}-${i}`} style={styles.thumb}>
@@ -399,7 +477,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
               </ScrollView>
             )}
             <View style={styles.inputRow}>
-              {composing && (
+              {takingContent && (
                 <TouchableOpacity
                   style={styles.attach}
                   onPress={addScreenshots}
@@ -419,7 +497,9 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
                   placeholder={
                     read?.status === 'processing'
                       ? 'Reading…'
-                      : composing
+                      : adding && asking
+                        ? config.copy.add_more_placeholder ?? 'Paste the rest of the same document'
+                        : composing
                         ? config.copy.input_modes?.find((m) => m.id === mode)?.placeholder ?? config.copy.placeholder ?? 'Paste text or a link'
                         : config.copy.question_placeholder ?? 'Ask about it'
                   }
@@ -428,12 +508,12 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
                   keyboardType={composing && mode === 'link' ? 'url' : 'default'}
                   autoCorrect={!(composing && mode === 'link')}
                   editable={!busy && read?.status !== 'processing' && shots.length === 0}
-                  maxLength={composing ? config.limits.max_text_chars : config.limits.max_question_chars}
+                  maxLength={takingContent ? config.limits.max_text_chars : config.limits.max_question_chars}
                   autoCapitalize={composing && mode === 'link' ? 'none' : 'sentences'}
                   testID="explain-input"
                 />
               </View>
-              <TouchableOpacity onPress={composing ? sendFirst : ask} disabled={!canSend} accessibilityLabel={composing ? 'Explain' : 'Ask'} testID="explain-send">
+              <TouchableOpacity onPress={composing ? sendFirst : adding ? sendMore : ask} disabled={!canSend} accessibilityLabel={composing ? 'Explain' : adding ? 'Add to this read' : 'Ask'} testID="explain-send">
                 <LinearGradient
                   colors={canSend ? [...colors.gradient.primary] : [colors.slate[200], colors.slate[200]]}
                   start={{ x: 0, y: 0 }}
@@ -614,6 +694,10 @@ const styles = StyleSheet.create({
   sentShot: { width: 64, height: 112, borderRadius: borderRadius.md, backgroundColor: colors.slate[200] },
 
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  keep: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginLeft: 36, backgroundColor: colors.slate[100], borderRadius: borderRadius.full, paddingHorizontal: 8, paddingVertical: 3 },
+  keepSaved: { backgroundColor: colors.primary[50] },
+  keepText: { fontSize: 12, color: colors.slate[600] },
+  keepTextSaved: { color: colors.primary[700] },
   modes: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
   mode: {
     flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
