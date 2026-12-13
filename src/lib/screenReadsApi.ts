@@ -1,0 +1,159 @@
+// "Explain this": the app's side of /api/v1/screen-reads. Messages, limits and copy all come from the API.
+import { Platform } from 'react-native';
+import { auth } from './auth';
+import { API_BASE } from './config';
+import { getDeviceId } from './deviceId';
+
+export type ReadStatus = 'processing' | 'ready' | 'failed' | 'blocked';
+export type Severity = 'high' | 'medium' | 'low';
+
+export interface ScreenReadError {
+  code: string;
+  message: string;
+  retryable: boolean;
+  details?: { teaser?: { doc_kind: string | null; red_flag_count: number; message: string }; limit?: number | null; used?: number };
+}
+
+export interface RedFlag {
+  category: string;
+  category_label: string;
+  severity: Severity;
+  clause_quote: string;
+  why_it_matters: string;
+}
+
+export interface ScreenRead {
+  id: string;
+  status: ReadStatus;
+  error: ScreenReadError | null;
+  disclaimer: string;
+  created_at: string;
+  expires_at: string | null;
+  saved_document_id: string | null;
+  source: { entry: string; platform: string; input: 'text' | 'url' | 'images'; url_domain?: string };
+  progress_steps?: string[];
+  title?: string;
+  doc_kind?: string | null;
+  doc_kind_label?: string;
+  completeness?: string | null;
+  summary?: string;
+  key_points?: string[];
+  red_flags?: RedFlag[];
+  obligations?: { what: string; when: string | null; amount: string | null }[];
+  opt_outs?: string[];
+  short_form?: boolean;
+  reading_time_saved_sec?: number;
+  banners?: { code: string; message: string }[];
+  questions?: { question: string; answer: string; asked_at: string }[];
+}
+
+export interface ScreenReadListItem {
+  id: string;
+  status: ReadStatus;
+  title: string | null;
+  doc_kind: string | null;
+  red_flag_count: number | null;
+  error_code: string | null;
+  created_at: string;
+  expires_at: string | null;
+  saved_document_id: string | null;
+}
+
+export interface ScreenReaderConfig {
+  enabled: boolean;
+  quota: { mode: 'allowance' | 'ai_questions'; limit: number | null; used: number; remaining: number | null };
+  paywall_teaser: boolean;
+  retention_hours: number;
+  server_ocr_other_scripts: boolean;
+  limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null };
+}
+
+/** The only text the app writes itself: what to say when the API can't be reached at all. */
+export const OFFLINE_MESSAGE = "You're offline or we couldn't reach DocuIntelli. Check your connection and try again.";
+
+export class ScreenReadFailure extends Error {
+  constructor(message: string, public code: string, public status: number, public retryAfterSec?: number, public details?: ScreenReadError['details']) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<{ data: T; meta: Record<string, unknown> }> {
+  const { data: { session } } = await auth.getSession();
+  if (!session) throw new ScreenReadFailure('Please sign in again.', 'SIGNED_OUT', 401);
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${session.access_token}`,
+    'Content-Type': 'application/json',
+    'X-Device-ID': await getDeviceId(),
+  };
+  if (init.idempotencyKey) headers['Idempotency-Key'] = init.idempotencyKey;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/screen-reads${path}`, { ...init, headers });
+  } catch {
+    throw new ScreenReadFailure(OFFLINE_MESSAGE, 'OFFLINE', 0);
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // Screen-read errors use { error: { code, message } }; older middleware answers { code, message }.
+    const err = body?.error && typeof body.error === 'object' ? body.error : body;
+    const retryAfter = Number(res.headers.get('Retry-After')) || undefined;
+    throw new ScreenReadFailure(err?.message || (typeof body?.error === 'string' ? body.error : OFFLINE_MESSAGE), err?.code || `HTTP_${res.status}`, res.status, retryAfter, err?.details);
+  }
+  return { data: body.data as T, meta: body.meta ?? {} };
+}
+
+export function platformName(): 'ios' | 'android' | 'web' {
+  return Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web';
+}
+
+/** A fresh key per submit, so a retry after a dropped connection never makes a second read. */
+export function newIdempotencyKey(): string {
+  return `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export interface NewReadInput {
+  text?: string;
+  url?: string;
+  /** Base64 JPEG screenshots, already downscaled on the device. */
+  images?: string[];
+}
+
+export async function createScreenRead(input: NewReadInput, idempotencyKey = newIdempotencyKey()): Promise<{ id: string; status: ReadStatus; existing: boolean }> {
+  const { data, meta } = await call<{ id: string; status: ReadStatus }>('', {
+    method: 'POST',
+    body: JSON.stringify({ ...input, source: { entry: 'paste', platform: platformName() } }),
+    idempotencyKey,
+  });
+  return { ...data, existing: meta.existing === true };
+}
+
+export async function getScreenRead(id: string): Promise<ScreenRead> {
+  return (await call<ScreenRead>(`/${encodeURIComponent(id)}`)).data;
+}
+
+export async function listScreenReads(limit = 5): Promise<ScreenReadListItem[]> {
+  return (await call<ScreenReadListItem[]>(`?limit=${limit}`)).data;
+}
+
+export async function getScreenReaderConfig(): Promise<ScreenReaderConfig> {
+  return (await call<ScreenReaderConfig>('/config')).data;
+}
+
+export async function askScreenRead(id: string, question: string): Promise<{ question: string; answer: string; asked_at: string }> {
+  return (await call<{ question: string; answer: string; asked_at: string }>(`/${encodeURIComponent(id)}/questions`, { method: 'POST', body: JSON.stringify({ question }) })).data;
+}
+
+export async function saveScreenRead(id: string): Promise<string> {
+  return (await call<{ document_id: string }>(`/${encodeURIComponent(id)}/save`, { method: 'POST' })).data.document_id;
+}
+
+export async function deleteScreenRead(id: string): Promise<void> {
+  await call(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** Poll faster at first, then back off, so a long PDF doesn't hammer the API. */
+export function pollDelayMs(attempt: number): number {
+  return Math.min(1500 * 2 ** Math.floor(attempt / 4), 8000);
+}
+

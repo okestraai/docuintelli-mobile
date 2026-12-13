@@ -40,6 +40,7 @@ import Badge from '../../src/components/ui/Badge';
 import GradientIcon from '../../src/components/ui/GradientIcon';
 import LoadingSpinner from '../../src/components/ui/LoadingSpinner';
 import TodayFeedWidget from '../../src/components/dashboard/TodayFeedWidget';
+import ExplainCard from '../../src/components/dashboard/ExplainCard';
 import ReviewPrompt from '../../src/components/ui/ReviewPrompt';
 import OnboardingModal from '../../src/components/OnboardingModal';
 
@@ -315,6 +316,13 @@ export default function DashboardScreen() {
             />
           </View>
         </View>
+
+        {/* ====== EXPLAIN THIS (API flag) ====== */}
+        {featureFlags.screen_reader && (
+          <View style={styles.sectionContainer}>
+            <ExplainCard />
+          </View>
+        )}
 
         {/* ====== STATS ROW ====== */}
         <View style={styles.sectionContainer}>

@@ -26,6 +26,8 @@ export interface FeatureFlags {
   action_agent: boolean;
   cloud_import: boolean;
   stockpulse: boolean;
+  /** "Explain this": an admin kill switch from the API, the same for every plan. */
+  screen_reader?: boolean;
 }
 
 export interface Subscription {
