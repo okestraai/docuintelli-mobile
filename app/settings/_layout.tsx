@@ -1,13 +1,15 @@
 import { Stack } from 'expo-router';
-import { TouchableOpacity } from 'react-native';
+import { Platform, TouchableOpacity } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
 import { goBack } from '../../src/utils/navigation';
 import { colors } from '../../src/theme/colors';
+import AppHeader from '../../src/components/ui/AppHeader';
 
 export default function SettingsLayout() {
   return (
     <Stack
       screenOptions={{
+        ...(Platform.OS === 'android' ? { header: AppHeader } : null),
         headerStyle: { backgroundColor: colors.white },
         headerTintColor: colors.slate[900],
         headerTitleStyle: { fontWeight: '600', fontSize: 17 },

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { AppState, View, Text, StyleSheet, Platform, TouchableOpacity } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import AppHeader from '../src/components/ui/AppHeader';
+import TopBannerArea from '../src/components/ui/TopBannerArea';
 import { ShareIntentProvider } from 'expo-share-intent';
 import NetInfo from '@react-native-community/netinfo';
 import * as WebBrowser from 'expo-web-browser';
@@ -267,19 +269,18 @@ export default function RootLayout() {
     <ErrorBoundary>
     <ShareIntentProvider>
     <ShareIntakeBridge />
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
     <ToastProvider>
     <SubscriptionProvider>
     <View style={[{ flex: 1 }, Platform.OS === 'web' && webShell.outer]}>
       <View style={[{ flex: 1 }, Platform.OS === 'web' && webShell.inner]}>
       <StatusBar style="dark" translucent={false} />
-      <OfflineBanner />
-      <CompromisedDeviceBanner />
-      {session && <DunningBanner />}
+      <TopBannerArea banners={(<><OfflineBanner /><CompromisedDeviceBanner />{session && <DunningBanner />}</>)}>
       <GoalBubbleProvider>
       <Stack
         screenOptions={{
           headerShown: false,
+          ...(Platform.OS === 'android' ? { header: AppHeader } : null),
           headerStyle: { backgroundColor: colors.white },
           headerTintColor: colors.slate[900],
           headerTitleStyle: { fontWeight: '600', fontSize: 17 },
@@ -366,6 +367,7 @@ export default function RootLayout() {
       {/* Persistent bottom navigation — visible on all pages */}
       <PersistentTabBar />
       </GoalBubbleProvider>
+      </TopBannerArea>
 
       {/* Toast rendered inside the app shell so it centers within 480px on web */}
       <ToastRenderer />
