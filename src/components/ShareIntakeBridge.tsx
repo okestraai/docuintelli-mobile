@@ -57,7 +57,7 @@ export default function ShareIntakeBridge() {
     const sync = () =>
       getScreenReaderConfig()
         .then((config) => {
-          setShareEntryEnabled(config.enabled);
+          setShareEntryEnabled(config.enabled, config.copy.share_shortcut_label ?? '');
           const capture = config.copy.capture;
           if (capture) saveCaptureCopy(nativeCaptureCopy(capture));
           setCaptureEnabled(Boolean(config.enabled && config.capture_enabled && capture), capture?.shortcut_label ?? capture?.start_label ?? '');

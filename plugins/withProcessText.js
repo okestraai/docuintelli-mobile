@@ -1,4 +1,4 @@
-// Adds "Explain with DocuIntelli" to Android's text-selection menu and moves the share filters onto a switchable alias.
+// Adds "Explain with DocuIntelli" to Android's text-selection menu, moves the share filters onto a switchable alias and pins it in the share menu.
 const { withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
@@ -66,4 +66,38 @@ function withProcessTextSource(config) {
   ]);
 }
 
-module.exports = (config) => withShareAlias(withProcessTextSource(withProcessTextActivity(config)));
+// Declares the pinned share-menu entry (G-A5); the app publishes it at runtime, matching this category.
+function withShareTargets(config) {
+  config = withAndroidManifest(config, (cfg) => {
+    const app = cfg.modResults.manifest.application[0];
+    const main = (app.activity ?? []).find((a) => a.$['android:name'] === '.MainActivity');
+    if (main) {
+      main['meta-data'] = (main['meta-data'] ?? []).filter((m) => m.$['android:name'] !== 'android.app.shortcuts');
+      main['meta-data'].push({ $: { 'android:name': 'android.app.shortcuts', 'android:resource': '@xml/share_targets' } });
+    }
+    return cfg;
+  });
+  return withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const pkg = cfg.android.package;
+      const dir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/res/xml');
+      const types = ['text/*', 'image/*', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/rtf'];
+      const xml = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">',
+        `  <share-target android:targetClass="${pkg}${ALIAS}">`,
+        ...types.map((t) => `    <data android:mimeType="${t}"/>`),
+        `    <category android:name="${pkg}.category.EXPLAIN_SHARE"/>`,
+        '  </share-target>',
+        '</shortcuts>',
+        '',
+      ].join('\n');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'share_targets.xml'), xml);
+      return cfg;
+    },
+  ]);
+}
+
+module.exports = (config) => withShareTargets(withShareAlias(withProcessTextSource(withProcessTextActivity(config))));

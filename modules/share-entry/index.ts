@@ -1,14 +1,14 @@
 // Android share-menu switch and back-to-sender; does nothing on iOS or builds without the module.
 import { requireOptionalNativeModule } from 'expo';
 
-type ShareEntryNative = { setEnabled(enabled: boolean): boolean; moveToBack(): boolean };
+type ShareEntryNative = { setEnabled(enabled: boolean, label: string): boolean; moveToBack(): boolean };
 
 const native = requireOptionalNativeModule<ShareEntryNative>('ShareEntry');
 
-/** Hides DocuIntelli from the share and selection menus while Explain is switched off. */
-export function setShareEntryEnabled(enabled: boolean): void {
+/** Hides DocuIntelli from the share and selection menus while Explain is switched off; the label names the pinned share entry. */
+export function setShareEntryEnabled(enabled: boolean, shortcutLabel = ''): void {
   try {
-    native?.setEnabled(enabled);
+    native?.setEnabled(enabled, shortcutLabel);
   } catch {
     // A menu entry that can't be toggled is harmless; the Explain screen still explains why.
   }
