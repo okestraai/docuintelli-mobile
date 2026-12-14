@@ -51,16 +51,23 @@ export default function ShareIntakeBridge() {
   }, []);
 
   // Android drops the share and selection entries, the capture tile and shortcut while they are switched off (A-13).
+  // Checked again each time the app comes to the front, so switching back on reaches phones without a restart.
   useEffect(() => {
-    if (!signedIn) return;
-    getScreenReaderConfig()
-      .then((config) => {
-        setShareEntryEnabled(config.enabled);
-        const capture = config.copy.capture;
-        if (capture) saveCaptureCopy(nativeCaptureCopy(capture));
-        setCaptureEnabled(Boolean(config.enabled && config.capture_enabled && capture), capture?.shortcut_label ?? capture?.start_label ?? '');
-      })
-      .catch(() => undefined);
+    if (!signedIn) return undefined;
+    const sync = () =>
+      getScreenReaderConfig()
+        .then((config) => {
+          setShareEntryEnabled(config.enabled);
+          const capture = config.copy.capture;
+          if (capture) saveCaptureCopy(nativeCaptureCopy(capture));
+          setCaptureEnabled(Boolean(config.enabled && config.capture_enabled && capture), capture?.shortcut_label ?? capture?.start_label ?? '');
+        })
+        .catch(() => undefined);
+    sync();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') sync();
+    });
+    return () => sub.remove();
   }, [signedIn]);
 
   // A capture finished with Done (or ended by Android) waits on disk until the app is in front.
