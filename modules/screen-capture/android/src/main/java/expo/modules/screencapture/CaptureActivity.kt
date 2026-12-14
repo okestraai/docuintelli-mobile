@@ -18,6 +18,7 @@ class CaptureActivity : Activity() {
     const val ACTION_DONE = "expo.modules.screencapture.DONE"
     const val EXTRA_AUTO = "auto"
     private const val REQUEST_CONSENT = 4201
+    private const val STATE_FROM_APP = "fromApp"
     // The app's own screen that explains capture and asks for notifications on first use.
     private const val INTRO_URL = "docuintelli://explain/capture"
 
@@ -30,6 +31,12 @@ class CaptureActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     overridePendingTransition(0, 0)
+    // Recreated while the consent prompt is open: wait for its answer instead of asking again.
+    if (savedInstanceState != null) {
+      auto = savedInstanceState.getBoolean(EXTRA_AUTO)
+      fromApp = savedInstanceState.getBoolean(STATE_FROM_APP)
+      return
+    }
     when (intent?.action) {
       ACTION_CAPTURE -> {
         CaptureService.instance?.captureSoon()
@@ -63,6 +70,12 @@ class CaptureActivity : Activity() {
       }
       else -> close()
     }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putBoolean(EXTRA_AUTO, auto)
+    outState.putBoolean(STATE_FROM_APP, fromApp)
   }
 
   private fun askConsent() {

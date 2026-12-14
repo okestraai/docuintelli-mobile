@@ -19,6 +19,7 @@ const REQUIRED = {
     ['microphone blocked', 'android:name="android.permission.RECORD_AUDIO" tools:node="remove"'],
     ['overlay blocked', 'android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove"'],
     ['https app links', 'android:host="docuintelli.com"'],
+    ['SIM change keeps the screen', 'uiMode|mcc|mnc"'],
   ],
   'app/src/main/res/xml/network_security_config.xml': [['pinned domain', '<domain includeSubdomains="false">docuintelli.com</domain>']],
   'app/build.gradle': [['release signing from the environment', "System.getenv('KEYSTORE_PATH')"]],

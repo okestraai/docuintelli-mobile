@@ -15,6 +15,12 @@ function withManifestHardening(config) {
     for (const perm of manifest['uses-permission'] ?? []) {
       if (STORAGE.includes(perm.$['android:name'])) perm.$['android:maxSdkVersion'] = '32';
     }
+    // A SIM or network change must not rebuild the screen: a rebuild during startup leaves it blank.
+    const main = (app.activity ?? []).find((a) => a.$['android:name'] === '.MainActivity');
+    if (!main) throw new Error('withAndroidHardening: MainActivity not found in AndroidManifest.xml');
+    const changes = (main.$['android:configChanges'] ?? '').split('|').filter(Boolean);
+    for (const c of ['mcc', 'mnc']) if (!changes.includes(c)) changes.push(c);
+    main.$['android:configChanges'] = changes.join('|');
     return cfg;
   });
 }
