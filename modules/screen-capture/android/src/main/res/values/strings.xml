@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Shown before the app has fetched its wording; the app replaces it with the server's. -->
+  <string name="screen_capture_label">Explain screen</string>
+</resources>

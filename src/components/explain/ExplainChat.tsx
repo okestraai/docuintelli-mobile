@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Inbox, Info, Link2, Lock, Paperclip, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
+  AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Inbox, Info, Link2, Lock, Paperclip, ScanText, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
 } from 'lucide-react-native';
 import GradientIcon from '../ui/GradientIcon';
 import LoadingSpinner from '../ui/LoadingSpinner';
@@ -27,6 +27,7 @@ import { pickExplainFile, readFileBase64, sharedImagesToScreenshots } from '../.
 import { readShotsOnDevice } from '../../lib/screenshotText';
 import { recognizeScreenText } from '../../../modules/screen-text';
 import { moveToSharingApp } from '../../../modules/share-entry';
+import { screenCaptureAvailable } from '../../../modules/screen-capture';
 
 const SEVERITY_STYLE: Record<RedFlag['severity'], { bg: string; border: string; text: string }> = {
   high: { bg: colors.error[50], border: colors.error[200], text: colors.error[700] },
@@ -42,7 +43,11 @@ interface Sent {
   pageText?: string;
   shots?: PickedScreenshot[];
   file?: SharedFile;
-  /** Set when it came from another app's share or text selection. */
+  /** Each captured screen's text, read on the phone (Android screen capture). */
+  captured?: string[];
+  /** What the bubble shows for content with no text of its own, such as a capture. */
+  label?: string;
+  /** Set when it came from another app's share, text selection or a screen capture. */
   entry?: ShareEntry;
 }
 
@@ -64,10 +69,15 @@ async function sharedMessage(share: SingleShare, maxImages: number): Promise<Sen
       return { shots: await sharedImagesToScreenshots(share.images.slice(0, maxImages)), entry: share.entry };
     case 'link':
       return { url: share.url, text: share.text, pageText: share.pageText, entry: share.entry };
+    case 'capture':
+      return { captured: share.pages, entry: share.entry };
     default:
       return { text: share.text, entry: share.entry };
   }
 }
+
+const capturedLabel = (copy: { message_label: string; message_label_one: string } | undefined, n: number) =>
+  !copy ? '' : n === 1 ? copy.message_label_one : copy.message_label.replace('{n}', String(n));
 
 const pickerImagesLabel = (copy: { images_label: string; image_label?: string }, n: number) =>
   n === 1 && copy.image_label ? copy.image_label : copy.images_label.replace('{n}', String(n));
@@ -135,6 +145,10 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     markShareTipSeen();
   };
 
+  // Shown instead of a read when a capture brought back no text.
+  const [captureNotice, setCaptureNotice] = useState<string | null>(null);
+  const canCapture = Platform.OS === 'android' && screenCaptureAvailable && Boolean(config?.capture_enabled && config.copy.capture);
+
   // The queued share this screen reads; it stays on disk until its read starts (A-5, A-13).
   const [queuedId, setQueuedId] = useState<string | null>(null);
   // sendFirst runs from a closure made before the state updates, so it reads the id from here.
@@ -180,7 +194,18 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
   const openShare = (share: SingleShare) => {
     if (!config) return;
     setShareChoice(null);
+    if (share.kind === 'capture' && share.pages.length === 0) {
+      // Every screen came back blank (the app blocks capture), so there is nothing to send.
+      setCaptureNotice(share.blocked > 0 ? config.copy.capture?.blocked ?? null : config.copy.capture?.nothing ?? null);
+      if (queuedRef.current) useShareQueue.getState().done(queuedRef.current);
+      return;
+    }
     Promise.all([sharedMessage(share, config.limits.max_images), shareExplainerSeen()]).then(([message, seen]) => {
+      if (message.captured) {
+        // The capture explainer was shown before the first capture, so it goes straight to reading.
+        sendFirst({ ...message, label: capturedLabel(config.copy.capture, message.captured.length) });
+        return;
+      }
       if (message.shots) setMode('screenshots');
       else if (message.file) setMode('file');
       else if (message.url) setMode('link');
@@ -240,6 +265,7 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       if (data === null) throw new ScreenReadFailure('This file is too large to read. Share a shorter part, or the text.', 'SR_TOO_LARGE', 413);
       return { file: { name: message.file.name, data }, source };
     }
+    if (message.captured) return { screenshot_texts: message.captured, source };
     const accepts = config!.accepts ?? [];
     if (!message.shots) {
       if (!message.url) return { text: message.text, source };
@@ -522,6 +548,22 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
           </AssistantBubble>
 
           {showTip && composing && !sent && config.copy.share_tip && <ShareTip tip={config.copy.share_tip} onDismiss={dismissTip} />}
+
+          {canCapture && composing && !sent && !heldShare && !shareChoice && !fromShare && (
+            <AssistantBubble>
+              <TouchableOpacity style={[styles.mode, styles.captureButton]} onPress={() => router.push('/explain/capture')} accessibilityRole="button" testID="explain-capture">
+                <ScanText size={14} color={colors.primary[700]} />
+                <Text style={styles.modeText}>{config.copy.capture!.start_label}</Text>
+              </TouchableOpacity>
+              <Text style={styles.captureHint}>{config.copy.capture!.start_hint}</Text>
+            </AssistantBubble>
+          )}
+
+          {captureNotice && (
+            <AssistantBubble>
+              <Text style={styles.assistantText} testID="explain-capture-notice">{captureNotice}</Text>
+            </AssistantBubble>
+          )}
 
           {shareChoice && config.copy.share_picker && (
             <AssistantBubble>
@@ -827,7 +869,7 @@ function UserMessage({ sent, read }: { sent: Sent | null; read: ScreenRead | nul
   }
   return (
     <UserBubble>
-      <Text style={styles.userText} numberOfLines={8}>{sent?.text ?? sent?.url ?? read?.source.label ?? ''}</Text>
+      <Text style={styles.userText} numberOfLines={8}>{sent?.label ?? sent?.text ?? sent?.url ?? read?.source.label ?? ''}</Text>
     </UserBubble>
   );
 }
@@ -966,6 +1008,8 @@ const styles = StyleSheet.create({
   },
   modeActive: { backgroundColor: colors.primary[600], borderColor: colors.primary[600] },
   modeText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
+  captureButton: { alignSelf: 'flex-start' },
+  captureHint: { marginTop: spacing.xs, fontSize: typography.fontSize.xs, color: colors.slate[500] },
   modeTextActive: { color: colors.white },
   choiceList: { gap: spacing.sm, alignItems: 'flex-start' },
   waiting: {

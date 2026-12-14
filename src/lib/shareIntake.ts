@@ -5,7 +5,8 @@ import type { ShareIntent, ShareIntentFile } from 'expo-share-intent';
 /** Android's text-selection entry marks its hand-off with this title, so the read is counted as "select". */
 export const SELECT_MARKER = 'docuintelli:select';
 
-export type ShareEntry = 'share' | 'select';
+/** How the content arrived: another app's share, Android text selection, or a live screen capture. */
+export type ShareEntry = 'share' | 'select' | 'capture';
 
 /** The iOS share extension's page script puts Safari's visible page text under this key. */
 export const PAGE_TEXT_KEY = 'docuintelli_page_text';
@@ -28,6 +29,8 @@ export type PendingShare =
   | { kind: 'link'; url: string; text?: string; pageText?: string; entry: ShareEntry }
   | { kind: 'images'; images: SharedImage[]; entry: ShareEntry; truncated: boolean }
   | { kind: 'file'; file: SharedFile; entry: ShareEntry }
+  /** Text read on the phone from each captured screen; blocked counts screens an app kept blank. */
+  | { kind: 'capture'; pages: string[]; blocked: number; entry: 'capture' }
   /** Several files, or files and images: the person picks one file or all the images (P-13). */
   | { kind: 'choice'; options: Array<Extract<PendingShare, { kind: 'file' | 'images' }>>; entry: ShareEntry };
 

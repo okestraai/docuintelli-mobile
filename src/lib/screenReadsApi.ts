@@ -68,8 +68,27 @@ export interface ScreenReadListItem {
 
 export type InputMode = 'text' | 'link' | 'screenshots' | 'file';
 
+/** Wording for Android screen capture; the notification part is also kept on the phone for the native side. */
+export interface CaptureCopy {
+  start_label: string;
+  start_hint: string;
+  shortcut_label?: string;
+  explainer: { title: string; points: string[]; permission_note: string; start_label: string; cancel_label: string };
+  add_tile_label: string;
+  add_tile_hint: string;
+  notifications_needed: string;
+  open_settings_label?: string;
+  notification: Record<string, string>;
+  blocked: string;
+  nothing: string;
+  message_label: string;
+  message_label_one: string;
+}
+
 export interface ScreenReaderConfig {
   enabled: boolean;
+  /** Android live screen capture is on (needs Explain on too). */
+  capture_enabled?: boolean;
   quota: { mode: 'allowance' | 'ai_questions'; limit: number | null; used: number; remaining: number | null };
   paywall_teaser: boolean;
   retention_hours: number;
@@ -77,7 +96,7 @@ export interface ScreenReaderConfig {
   /** Body fields this server reads, such as screenshot_texts and page_text. */
   accepts?: string[];
   limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number; max_additions?: number; max_file_bytes?: number };
-  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_picker?: { title: string; images_label: string; image_label?: string }; share_queue?: { waiting: string; waiting_one: string; pending?: string; pending_one?: string; next_label: string; removed: string; removed_one: string }; unavailable?: string; share_tip?: { title: string; steps: string[]; dismiss_label: string }; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string } };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_picker?: { title: string; images_label: string; image_label?: string }; share_queue?: { waiting: string; waiting_one: string; pending?: string; pending_one?: string; next_label: string; removed: string; removed_one: string }; unavailable?: string; share_tip?: { title: string; steps: string[]; dismiss_label: string }; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string }; capture?: CaptureCopy };
 }
 
 /** The only text the app writes itself: what to say when the API can't be reached at all. */
@@ -153,7 +172,7 @@ export interface NewReadInput {
   /** A shared document; the server works out its type from the bytes. */
   file?: { name: string; data: string };
   /** How the content arrived: pasted in the app, shared from another app, or selected text. */
-  source?: { entry: 'paste' | 'share' | 'select'; app?: string };
+  source?: { entry: 'paste' | 'share' | 'select' | 'capture'; app?: string };
 }
 
 export async function createScreenRead(input: NewReadInput, idempotencyKey = newIdempotencyKey()): Promise<{ id: string; status: ReadStatus; existing: boolean }> {

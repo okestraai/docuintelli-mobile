@@ -33,6 +33,12 @@ describe('shareKey', () => {
     expect(shareKey(moved)).toBe(shareKey(pdf));
     expect(shareKey(text)).not.toBe(shareKey({ ...text, text: 'Something else.' }));
   });
+
+  it('merges a screen capture delivered twice but not two different ones', () => {
+    const capture = { kind: 'capture' as const, pages: ['Terms', 'More terms'], blocked: 0, entry: 'capture' as const };
+    expect(shareKey({ ...capture })).toBe(shareKey(capture));
+    expect(shareKey({ ...capture, pages: ['Terms'] })).not.toBe(shareKey(capture));
+  });
 });
 
 describe('parseManifest', () => {

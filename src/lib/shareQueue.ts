@@ -38,6 +38,8 @@ export function shareKey(share: PendingShare): string {
       return `f:${hash(fileKey(share.file))}`;
     case 'images':
       return `i:${hash(share.images.map(imageKey).join(','))}`;
+    case 'capture':
+      return `s:${hash(share.pages.join('\f'))}:${share.blocked}`;
     default:
       return `c:${hash(share.options.map(shareKey).join('|'))}`;
   }

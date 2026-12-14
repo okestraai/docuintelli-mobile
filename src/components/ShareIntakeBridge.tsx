@@ -1,4 +1,4 @@
-// Catches content shared from another app and opens Explain with it, after sign-in if needed.
+// Catches content shared from another app or a finished screen capture and opens Explain with it, after sign-in if needed.
 import { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
@@ -6,10 +6,12 @@ import { router } from 'expo-router';
 import { useShareIntentContext } from 'expo-share-intent';
 import { useAuthStore } from '../store/authStore';
 import { useAppStore } from '../store/appStore';
-import { pendingFromShare } from '../lib/shareIntake';
+import { PendingShare, pendingFromShare } from '../lib/shareIntake';
 import { useShareQueue } from '../lib/shareQueue';
 import { getScreenReaderConfig } from '../lib/screenReadsApi';
 import { setShareEntryEnabled } from '../../modules/share-entry';
+import { saveCaptureCopy, setCaptureEnabled, takeCaptureResult } from '../../modules/screen-capture';
+import { nativeCaptureCopy } from './explain/CaptureIntro';
 
 const EXPLAIN_ROUTE = '/explain/new';
 
@@ -48,19 +50,45 @@ export default function ShareIntakeBridge() {
     };
   }, []);
 
-  // Android drops the share and selection entries while Explain is switched off (A-13).
+  // Android drops the share and selection entries, the capture tile and shortcut while they are switched off (A-13).
   useEffect(() => {
     if (!signedIn) return;
     getScreenReaderConfig()
-      .then((config) => setShareEntryEnabled(config.enabled))
+      .then((config) => {
+        setShareEntryEnabled(config.enabled);
+        const capture = config.copy.capture;
+        if (capture) saveCaptureCopy(nativeCaptureCopy(capture));
+        setCaptureEnabled(Boolean(config.enabled && config.capture_enabled && capture), capture?.shortcut_label ?? capture?.start_label ?? '');
+      })
       .catch(() => undefined);
   }, [signedIn]);
+
+  // A capture finished with Done (or ended by Android) waits on disk until the app is in front.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !initialized) return undefined;
+    const collect = () => {
+      const result = takeCaptureResult();
+      if (result) deliver({ kind: 'capture', pages: result.pages, blocked: result.blocked, entry: 'capture' });
+    };
+    collect();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') collect();
+    });
+    return () => sub.remove();
+    // deliver only reads stores and refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialized]);
 
   useEffect(() => {
     if (!hasShareIntent || !initialized) return;
     const share = pendingFromShare(shareIntent);
     resetShareIntent();
-    if (!share) return;
+    if (share) deliver(share);
+    // deliver only reads stores and refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasShareIntent, initialized, shareIntent, resetShareIntent]);
+
+  function deliver(share: PendingShare) {
     useShareQueue.getState().add(share).then((item) => {
       // On Android an open Explain read keeps going and shows how many more are waiting (A-5); an iOS share link has already left it.
       const opened = lastOpened.current;
@@ -74,7 +102,7 @@ export default function ShareIntakeBridge() {
         useAppStore.getState().setPendingRedirect(EXPLAIN_ROUTE, { share: item.id });
       }
     });
-  }, [hasShareIntent, initialized, shareIntent, resetShareIntent]);
+  }
 
   return null;
 }
