@@ -22,6 +22,23 @@ describe('routeForLink — shares from other apps', () => {
   });
 });
 
+describe('routeForLink — Explain links (A-4)', () => {
+  it('gives each new-read link its own id, so it opens over a read already on screen', () => {
+    const first = routeForLink('docuintelli://explain/new');
+    const second = routeForLink('docuintelli://explain/new');
+    expect(first).toMatch(/^\/explain\/new\?fresh=[a-z0-9]+$/);
+    expect(second).not.toBe(first);
+  });
+
+  it('leaves a link to a shared item as it is', () => {
+    expect(routeForLink('docuintelli://explain/new?share=abc')).toBe('/explain/new?share=abc');
+  });
+
+  it('leaves links to an existing read as they are', () => {
+    expect(routeForLink('docuintelli://explain/read-1')).toBe('/explain/read-1');
+  });
+});
+
 describe('routeForLink — website links', () => {
   it.each([
     ['https://docuintelli.com/sign/esign-token', '/esign/sign/esign-token'],

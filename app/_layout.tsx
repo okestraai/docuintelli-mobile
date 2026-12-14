@@ -338,6 +338,14 @@ export default function RootLayout() {
           options={{ headerShown: true, title: 'Billing' }}
         />
         <Stack.Screen name="settings" />
+        {/* A link or share with its own id opens a new Explain screen instead of returning to the open one (A-4). */}
+        <Stack.Screen
+          name="explain/new"
+          getId={({ params }) => {
+            const p = params as { fresh?: string; share?: string } | undefined;
+            return p?.fresh ?? p?.share;
+          }}
+        />
         <Stack.Screen
           name="legal"
           options={{ headerShown: true, title: 'Legal' }}

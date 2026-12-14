@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { APP_SCHEME, BUSINESS_FEATURES_ENABLED } from '../lib/config';
 import { stashClientInvite, processClientInvite, stashShareInvite, processShareInvite } from '../lib/businessClientInvite';
 
+let freshCount = 0;
 const WEB_HOSTS = new Set(['docuintelli.com', 'www.docuintelli.com']);
 // Settings tabs on the website that have their own screen in the app.
 const SETTINGS_SCREENS = new Set(['profile', 'security', 'preferences', 'family', 'devices', 'support']);
@@ -79,6 +80,12 @@ export function routeForLink(url: string): string {
 
   // Any other website page has no screen here.
   if (isWeb) return '/';
+
+  // Each Explain link opens its own read, on top of any read already open (A-4).
+  if (path === 'explain/new' && !q.has('share')) {
+    q.set('fresh', `${Date.now().toString(36)}${(freshCount++).toString(36)}`);
+    return `/explain/new?${q.toString()}`;
+  }
 
   // App-scheme links (docuintelli://document/abc) map to routes as they are.
   return `/${path}${parsed.search}`;
