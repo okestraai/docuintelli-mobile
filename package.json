@@ -10,6 +10,7 @@
     "test": "jest --watchAll",
     "lint": "eslint .",
     "type-check": "tsc --noEmit",
+    "check:android-manifest": "node scripts/check-android-manifest.js",
     "build:preview": "eas build --profile preview --platform android",
     "build:android": "eas build --profile production --platform android",
     "build:ios": "eas build --profile production --platform ios",

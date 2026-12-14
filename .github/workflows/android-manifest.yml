@@ -1,0 +1,17 @@
+# Keeps the committed Android manifest in step with app.json and the config plugins (G-A1).
+name: Android manifest
+on:
+  pull_request:
+  push:
+    branches: [pre-dev, master]
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check:android-manifest
