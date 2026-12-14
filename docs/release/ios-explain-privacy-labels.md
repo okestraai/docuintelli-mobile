@@ -7,7 +7,7 @@ Answers for App Store Connect → App Privacy, for the release that adds Explain
 Apple counts data as collected when it leaves the phone and is kept longer than it takes to answer the request. Two Explain This cases are therefore not collected:
 
 - **Screenshots the phone can read itself.** iOS reads the text on the phone (Vision) and sends only the text.
-- **Screenshots the phone cannot read.** The image is uploaded, the server reads its text in memory and keeps only that text; the image is never stored. The text it yields is counted below as user content.
+- **Screenshots the phone cannot read.** The app asks first, and the image is uploaded only if the person taps Allow (and the server-side reading switch in admin settings is on). The server reads its text in memory and keeps only that text; the image is never stored. The text it yields is counted below as user content.
 
 ## Data types to declare
 
@@ -20,7 +20,7 @@ Apple counts data as collected when it leaves the phone and is kept longer than 
 Notes for the form:
 
 - **Browsing History** is the cautious choice: only the domain is kept, never the full address or the page. If the app does not already declare Browsing History, this release adds it.
-- **Files** shared to Explain This are covered by Other User Content: only the extracted text is kept, not the file. If the user saves the read to the Vault, the existing Vault answers apply.
+- **Files** shared to Explain This are covered by Other User Content: only the extracted text is kept, not the file. A locked PDF's password is sent once with the file and never stored. If the user saves the read to the Vault, the existing Vault answers apply.
 - **Not collected by Explain This:** Photos or Videos (see above), Contacts, Location, Contact Info, Identifiers, Purchases, Diagnostics. Explain This adds no tracking and no third-party advertising.
 - **AI provider:** it receives anonymized text only to produce the explanation, on DocuIntelli's behalf. Apple treats such a processor as part of the app, not as third-party sharing, so it does not change the answers.
 
@@ -28,4 +28,4 @@ Notes for the form:
 
 - The app's generated privacy manifest (PrivacyInfo.xcprivacy) says no tracking and lists no data types, which is Expo's default. The App Store Connect answers above are what people see; listing the same types in the manifest is optional and would be set through `ios.privacyManifests` in app.json.
 - The website privacy policy already describes Explain This (updated 14 December 2026), and the App Store listing links to it.
-- App Review notes: "Explain This reads terms the user chooses to share or paste. Screenshots are read on the device; only text is sent, anonymized, and unsaved reads are deleted after 24 hours."
+- App Review notes: "Explain This reads terms the user chooses to share or paste. Screenshots are read on the device; only text is sent unless the user allows a server read of one the phone cannot read, anonymized, and unsaved reads are deleted after 24 hours."

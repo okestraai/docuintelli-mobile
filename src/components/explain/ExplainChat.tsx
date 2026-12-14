@@ -1,7 +1,7 @@
 // "Explain something" as a chat: what you share on the right, the plain-English read on the left, then follow-up questions.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  Alert, AppState, BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useFocusEffect } from 'expo-router';
@@ -17,14 +17,17 @@ import { typography } from '../../theme/typography';
 import { spacing, borderRadius } from '../../theme/spacing';
 import {
   InputMode, NewReadInput, RedFlag, retryWhenBusy, ScreenRead, ScreenReaderConfig, ScreenReadFailure, addToScreenRead, askScreenRead, createScreenRead, deleteScreenRead,
-  getScreenRead, getScreenReaderConfig, newIdempotencyKey, pollDelayMs, saveScreenRead,
+  OFFLINE_WAITING, remindBeforeRenewal, getScreenRead, getScreenReaderConfig, newIdempotencyKey, pollDelayMs, saveScreenRead,
 } from '../../lib/screenReadsApi';
 import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
 import { PendingShare, ShareEntry, SharedFile, markShareExplainerSeen, markShareTipSeen, shareExplainerSeen, shareTipSeen } from '../../lib/shareIntake';
 import ShareTip from './ShareTip';
 import { useShareQueue } from '../../lib/shareQueue';
+import { useAppStore } from '../../store/appStore';
+import DateField from '../ui/DateField';
+import { humaniseDate, toIso } from '../../lib/dateInput';
 import { pickExplainFile, readFileBase64, sharedImagesToScreenshots } from '../../lib/explainFiles';
-import { readShotsOnDevice } from '../../lib/screenshotText';
+import { ServerOcrCopy, mayUploadScreenshots, readShotsOnDevice } from '../../lib/screenshotText';
 import { recognizeScreenText } from '../../../modules/screen-text';
 import { moveToSharingApp } from '../../../modules/share-entry';
 import { screenCaptureAvailable } from '../../../modules/screen-capture';
@@ -49,6 +52,8 @@ interface Sent {
   label?: string;
   /** Set when it came from another app's share, text selection or a screen capture. */
   entry?: ShareEntry;
+  /** A locked PDF's password, sent once with the file and never kept (P-8). */
+  password?: string;
 }
 
 const MODE_ICON: Record<InputMode, (active: boolean) => React.ReactNode> = {
@@ -82,6 +87,17 @@ const capturedLabel = (copy: { message_label: string; message_label_one: string 
 const pickerImagesLabel = (copy: { images_label: string; image_label?: string }, n: number) =>
   n === 1 && copy.image_label ? copy.image_label : copy.images_label.replace('{n}', String(n));
 
+// Asked each time, before any screenshot leaves the phone.
+const askServerOcr = (copy: ServerOcrCopy) =>
+  new Promise<boolean>((resolve) =>
+    Alert.alert(copy.title, copy.message, [
+      { text: copy.cancel_label, style: 'cancel', onPress: () => resolve(false) },
+      { text: copy.allow_label, onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) }),
+  );
+
+const isLockedPdf = (code: string) => code === 'SR_PDF_PASSWORD' || code === 'SR_PDF_PASSWORD_WRONG';
+
 const failureMessage = (e: unknown) => (e instanceof ScreenReadFailure ? e.message : 'Something went wrong. Please try again.');
 const needsUpgrade = (e: unknown) => e instanceof ScreenReadFailure && e.upgradeRequired;
 
@@ -108,7 +124,15 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
   const [busyNote, setBusyNote] = useState<string | null>(null);
   const [upgradeOffer, setUpgradeOffer] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [reminderDate, setReminderDate] = useState('');
+  const [reminderSet, setReminderSet] = useState<string | null>(null);
   const [step, setStep] = useState(0);
+  const [pdfPassword, setPdfPassword] = useState('');
+  // A message sent while the phone was offline, resent once it is back online (N-1).
+  const waitingRef = useRef<Sent | null>(null);
+  const [offlineWait, setOfflineWait] = useState(false);
+  const isOnline = useAppStore((s) => s.isOnline);
   const scrollRef = useRef<ScrollView>(null);
   const attempt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -246,6 +270,15 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
 
   const scrollToEnd = () => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
 
+  // The same file again with its password, as a new read; the locked attempt is left behind.
+  const openLockedPdf = () => {
+    if (!sent?.file || !pdfPassword) return;
+    const retry: Sent = { ...sent, password: pdfPassword };
+    startOver();
+    setPdfPassword('');
+    sendFirst(retry);
+  };
+
   const startOver = () => {
     setReadId(undefined);
     setRead(null);
@@ -263,7 +296,7 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
         throw new ScreenReadFailure("This file couldn't be opened. Share it again, or save it as a PDF and share that.", 'SR_FILE_UNREADABLE', 422);
       });
       if (data === null) throw new ScreenReadFailure('This file is too large to read. Share a shorter part, or the text.', 'SR_TOO_LARGE', 413);
-      return { file: { name: message.file.name, data }, source };
+      return { file: { name: message.file.name, data, password: message.password }, source };
     }
     if (message.captured) return { screenshot_texts: message.captured, source };
     const accepts = config!.accepts ?? [];
@@ -275,6 +308,8 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     if (accepts.includes('screenshot_texts')) {
       const texts = await readShotsOnDevice(message.shots, recognizeScreenText);
       if (texts) return { screenshot_texts: texts, source };
+      const ocr = config!.copy.server_ocr;
+      if (!(await mayUploadScreenshots(ocr, config!.server_ocr_other_scripts, askServerOcr))) throw new ScreenReadFailure(ocr!.unreadable, 'SR_NO_TEXT_FOUND', 422);
     }
     const images = await screenshotsToBase64(message.shots, config!.limits.max_image_edge_px);
     const bytes = images.reduce((sum, b) => sum + b.length, 0);
@@ -285,10 +320,11 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     return { images, source };
   };
 
-  const sendFirst = async (shared?: Sent) => {
+  const sendFirst = async (shared?: Sent, afterOffline = false) => {
     if (!config || busy || (!shared && !draft.trim() && shots.length === 0 && !file)) return;
     const message: Sent = shared ?? (file ? { file } : shots.length ? { shots } : mode === 'link' ? { url: draft.trim() } : { text: draft.trim() });
-    setSent(message);
+    const { password: _password, ...shown } = message;
+    setSent(shown);
     setSendError(null);
     setBusy(true);
     attemptKey.current ??= newIdempotencyKey();
@@ -296,7 +332,7 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     try {
       const input = await toInput(message);
       const key = attemptKey.current;
-      const created = await retryWhenBusy(() => createScreenRead(input, key), setBusyNote);
+      const created = await retryWhenBusy(() => createScreenRead(afterOffline ? { ...input, notify_when_ready: true } : input, key), setBusyNote);
       setDraft('');
       setShots([]);
       setFile(null);
@@ -305,7 +341,14 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       setReadId(created.id);
       if (queuedRef.current) useShareQueue.getState().done(queuedRef.current);
     } catch (e) {
-      setSendError(failureMessage(e));
+      // Only a phone that knows it is offline waits; an unreachable server gets the usual error and Try again.
+      if (e instanceof ScreenReadFailure && e.code === 'OFFLINE' && !useAppStore.getState().isOnline) {
+        waitingRef.current = message;
+        setOfflineWait(true);
+        setSendError(config.copy.offline_waiting ?? OFFLINE_WAITING);
+      } else {
+        setSendError(failureMessage(e));
+      }
       setUpgradeOffer(needsUpgrade(e));
     } finally {
       setBusyNote(null);
@@ -313,6 +356,32 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       scrollToEnd();
     }
   };
+
+  const resendWaiting = () => {
+    const message = waitingRef.current;
+    if (!message || busy) return;
+    waitingRef.current = null;
+    setOfflineWait(false);
+    sendFirst(message, true);
+  };
+
+  const cancelWaiting = () => {
+    waitingRef.current = null;
+    setOfflineWait(false);
+    if (queuedRef.current) useShareQueue.getState().done(queuedRef.current);
+    startOver();
+  };
+
+  useEffect(() => {
+    if (offlineWait && isOnline) resendWaiting();
+  });
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && waitingRef.current && useAppStore.getState().isOnline) resendWaiting();
+    });
+    return () => sub.remove();
+  });
 
   const sendMore = async () => {
     if (!config || !read || busy || (!draft.trim() && shots.length === 0 && !file)) return;
@@ -394,6 +463,23 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     try {
       const documentId = await saveScreenRead(read.id);
       setRead({ ...read, saved_document_id: documentId, expires_at: null });
+    } catch (e) {
+      setActionError(failureMessage(e));
+      setUpgradeOffer(needsUpgrade(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setReminder = async () => {
+    if (!read || !reminderDate || saving) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const { document_id } = await remindBeforeRenewal(read.id, `Renewal: ${read.title ?? 'Explained document'}`.slice(0, 200), reminderDate);
+      setRead({ ...read, saved_document_id: document_id, expires_at: null });
+      setReminderSet(reminderDate);
+      setReminderOpen(false);
     } catch (e) {
       setActionError(failureMessage(e));
       setUpgradeOffer(needsUpgrade(e));
@@ -620,6 +706,11 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
           {sendError && (
             <AssistantBubble tone="error">
               <Text style={styles.errorText} testID="explain-error">{sendError}</Text>
+              {offlineWait && (
+                <View style={styles.chips}>
+                  <Chip label="Cancel" onPress={cancelWaiting} />
+                </View>
+              )}
               {upgradeOffer && (
                 <View style={styles.chips}>
                   <Chip label="Upgrade" onPress={() => router.push('/billing')} primary />
@@ -640,7 +731,36 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
             </AssistantBubble>
           )}
 
-          {read?.status === 'failed' && read.error && (
+          {read?.status === 'failed' && read.error && isLockedPdf(read.error.code) && sent?.file && config.copy.pdf_password && (
+            <AssistantBubble>
+              <View style={styles.teaserRow}>
+                <Lock size={16} color={colors.warning[700]} />
+                <Text style={styles.teaser}>{config.copy.pdf_password.title}</Text>
+              </View>
+              <Text style={styles.assistantText}>{read.error.code === 'SR_PDF_PASSWORD_WRONG' ? read.error.message : config.copy.pdf_password.hint}</Text>
+              <View style={[styles.inputWrap, styles.passwordWrap]}>
+                <TextInput
+                  style={styles.input}
+                  value={pdfPassword}
+                  onChangeText={setPdfPassword}
+                  placeholder={config.copy.pdf_password.placeholder}
+                  placeholderTextColor={colors.slate[400]}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  textContentType="password"
+                  onSubmitEditing={openLockedPdf}
+                  testID="explain-pdf-password"
+                />
+              </View>
+              <View style={styles.chips}>
+                <Chip label={config.copy.pdf_password.submit_label} onPress={openLockedPdf} primary />
+                <Chip label="Delete" icon={<Trash2 size={14} color={colors.slate[700]} />} onPress={remove} />
+              </View>
+            </AssistantBubble>
+          )}
+
+          {read?.status === 'failed' && read.error && !(isLockedPdf(read.error.code) && sent?.file && config.copy.pdf_password) && (
             <AssistantBubble tone="error">
               <Text style={styles.errorText}>{read.error.message}</Text>
               <View style={styles.chips}>
@@ -673,11 +793,29 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
                 ) : (
                   <Chip label={saving ? 'Saving…' : 'Save to Vault'} icon={<Vault size={14} color={colors.white} />} onPress={save} primary disabled={saving} />
                 )}
+                {config.copy.reminder && !reminderSet && !reminderOpen && (
+                  <Chip label={config.copy.reminder.label} icon={<CalendarClock size={14} color={colors.slate[700]} />} onPress={() => setReminderOpen(true)} />
+                )}
                 {read.add_more?.allowed && !adding && (
                   <Chip label={config.copy.add_more_label ?? 'Add more'} icon={<FilePlus size={14} color={colors.slate[700]} />} onPress={startAdding} />
                 )}
                 <Chip label="Delete" icon={<Trash2 size={14} color={colors.slate[700]} />} onPress={remove} />
               </View>
+              {config.copy.reminder && reminderOpen && (
+                <AssistantBubble>
+                  <DateField label={config.copy.reminder.date_label} value={reminderDate} onChange={setReminderDate} minDate={toIso(new Date())} />
+                  <Text style={styles.hint}>{config.copy.reminder.hint}</Text>
+                  <View style={styles.chips}>
+                    <Chip label={saving ? 'Saving…' : config.copy.reminder.submit_label} onPress={setReminder} primary disabled={!reminderDate || saving} />
+                    <Chip label="Cancel" onPress={() => setReminderOpen(false)} />
+                  </View>
+                </AssistantBubble>
+              )}
+              {config.copy.reminder && reminderSet && (
+                <AssistantBubble>
+                  <Text style={styles.assistantText} testID="explain-reminder-set">{config.copy.reminder.done.replace('{date}', humaniseDate(reminderSet))}</Text>
+                </AssistantBubble>
+              )}
               {read.keep_text && (
                 <View style={[styles.keep, read.saved_document_id ? styles.keepSaved : null]} testID="explain-keep">
                   {read.saved_document_id ? <Vault size={12} color={colors.primary[700]} /> : <Clock size={12} color={colors.slate[500]} />}
@@ -1073,6 +1211,7 @@ const styles = StyleSheet.create({
   thumbRemove: { position: 'absolute', top: 3, right: 3, width: 16, height: 16, borderRadius: 8, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   attach: { width: 42, height: 42, borderRadius: borderRadius.xl, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary[50] },
+  passwordWrap: { flex: 0, marginTop: spacing.sm },
   inputWrap: { flex: 1, backgroundColor: colors.slate[50], borderRadius: borderRadius.xl, borderWidth: 1, borderColor: colors.slate[200] },
   input: {
     paddingHorizontal: spacing.lg, paddingTop: Platform.OS === 'ios' ? spacing.md : spacing.sm, paddingBottom: Platform.OS === 'ios' ? spacing.md : spacing.sm,

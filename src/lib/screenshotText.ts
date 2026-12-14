@@ -20,3 +20,13 @@ export async function readShotsOnDevice(shots: PickedScreenshot[], recognize: Re
   }
   return texts.length ? texts : null;
 }
+
+export interface ServerOcrCopy { title: string; message: string; allow_label: string; cancel_label: string; unreadable: string }
+type Ask = (copy: ServerOcrCopy) => Promise<boolean>;
+
+/** Whether screenshots the phone couldn't read may be uploaded: only with the switch on and the person's yes (P-15). */
+export async function mayUploadScreenshots(copy: ServerOcrCopy | undefined, serverOcrAllowed: boolean, ask: Ask): Promise<boolean> {
+  // An older server sends no wording; it predates the consent step.
+  if (!copy) return true;
+  return serverOcrAllowed && ask(copy);
+}

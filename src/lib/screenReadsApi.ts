@@ -1,3 +1,4 @@
+import type { ServerOcrCopy } from './screenshotText';
 // "Explain this": the app's side of /api/v1/screen-reads. Messages, limits and copy all come from the API.
 import { Platform } from 'react-native';
 import { auth } from './auth';
@@ -96,10 +97,12 @@ export interface ScreenReaderConfig {
   /** Body fields this server reads, such as screenshot_texts and page_text. */
   accepts?: string[];
   limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number; max_additions?: number; max_file_bytes?: number };
-  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_picker?: { title: string; images_label: string; image_label?: string }; share_queue?: { waiting: string; waiting_one: string; pending?: string; pending_one?: string; next_label: string; removed: string; removed_one: string }; unavailable?: string; share_tip?: { title: string; steps: string[]; dismiss_label: string }; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string }; capture?: CaptureCopy };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_picker?: { title: string; images_label: string; image_label?: string }; share_queue?: { waiting: string; waiting_one: string; pending?: string; pending_one?: string; next_label: string; removed: string; removed_one: string }; unavailable?: string; share_tip?: { title: string; steps: string[]; dismiss_label: string }; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string }; capture?: CaptureCopy; offline_waiting?: string; reminder?: ReminderCopy; pdf_password?: { title: string; hint: string; placeholder: string; submit_label: string }; server_ocr?: ServerOcrCopy };
 }
 
 /** The only text the app writes itself: what to say when the API can't be reached at all. */
+/** Shown, until the API's own wording has loaded, while a send waits for the network (N-1). */
+export const OFFLINE_WAITING = "You're offline. We'll read this as soon as you're connected.";
 export const OFFLINE_MESSAGE = "You're offline or we couldn't reach DocuIntelli. Check your connection and try again.";
 
 export class ScreenReadFailure extends Error {
@@ -170,9 +173,12 @@ export interface NewReadInput {
   /** A web page's own text from the browser, read instead of fetching url. */
   page_text?: string;
   /** A shared document; the server works out its type from the bytes. */
-  file?: { name: string; data: string };
+  /** password is for a locked PDF only and is never stored. */
+  file?: { name: string; data: string; password?: string };
   /** How the content arrived: pasted in the app, shared from another app, or selected text. */
   source?: { entry: 'paste' | 'share' | 'select' | 'capture'; app?: string };
+  /** Set on a send that waited for the network (N-1), so the server pushes when it's ready. */
+  notify_when_ready?: boolean;
 }
 
 export async function createScreenRead(input: NewReadInput, idempotencyKey = newIdempotencyKey()): Promise<{ id: string; status: ReadStatus; existing: boolean }> {
@@ -210,6 +216,16 @@ export async function askScreenRead(id: string, question: string): Promise<{ que
 
 export async function saveScreenRead(id: string): Promise<string> {
   return (await call<{ document_id: string }>(`/${encodeURIComponent(id)}/save`, { method: 'POST' })).data.document_id;
+}
+
+export interface ReminderCopy { label: string; date_label: string; hint: string; submit_label: string; done: string }
+
+/** Sets a dated reminder on a ready read, saving it to the Vault if it isn't there yet. */
+export async function remindBeforeRenewal(id: string, title: string, dueDate: string): Promise<{ obligation_id: string; document_id: string }> {
+  return (await call<{ obligation_id: string; document_id: string }>(`/${encodeURIComponent(id)}/reminder`, {
+    method: 'POST',
+    body: JSON.stringify({ title, due_date: dueDate }),
+  })).data;
 }
 
 export async function deleteScreenRead(id: string): Promise<void> {

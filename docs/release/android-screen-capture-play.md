@@ -32,13 +32,14 @@ Play Console → App content → Data safety.
 |---|---|---|---|---|---|
 | App activity → Other user-generated content (text the user pastes, shares, selects, or that the phone reads from a capture) | Yes | No | No: an unsaved read is kept encrypted for 24 hours, a saved one in the Vault | Optional | App functionality |
 | Files and docs (PDF, DOCX, RTF or text files the user shares) | Yes | No | No: only the text extracted from the file is kept, as above | Optional | App functionality |
-| Photos and videos → Photos (a shared screenshot is uploaded only when the phone cannot read its text itself) | Yes | No | Yes: the server reads the text in memory and does not store the image | Optional | App functionality |
+| Photos and videos → Photos (a shared screenshot is uploaded only when the phone cannot read its text itself, and only after the person taps Allow) | Yes | No | Yes: the server reads the text in memory and does not store the image | Optional | App functionality |
 | Web browsing → Web browsing history (the website domain of a shared link or page) | Yes | No | No | Optional | App functionality, Analytics |
 
 Not collected:
 
 - **Screen captures.** Captured screens never leave the phone; the phone reads the text and sends only the text, which is counted above as user-generated content.
 - **Screenshots the phone can read itself.** Only their text is sent.
+- **Screenshots the phone cannot read.** The app asks first; nothing is uploaded unless the person taps Allow, and the server-side reading switch in admin settings is on. Locked PDFs: the password is sent once with the file and never stored.
 
 Answers to the general questions:
 
