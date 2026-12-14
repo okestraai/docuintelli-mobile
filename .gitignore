@@ -48,3 +48,6 @@ graphify-out/
 .graphify/
 **/.graphify/
 .gstack/
+
+# Native module build output
+modules/*/android/build/

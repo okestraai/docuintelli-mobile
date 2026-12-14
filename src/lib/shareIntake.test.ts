@@ -1,4 +1,4 @@
-import { markShareExplainerSeen, pendingFromShare, SELECT_MARKER, shareExplainerSeen, useShareStore } from './shareIntake';
+import { markShareExplainerSeen, PAGE_TEXT_KEY, pendingFromShare, SELECT_MARKER, shareExplainerSeen, useShareStore } from './shareIntake';
 import type { ShareIntent, ShareIntentFile } from 'expo-share-intent';
 
 const mockStore = new Map<string, string>();
@@ -28,9 +28,23 @@ describe('pendingFromShare', () => {
     expect(pendingFromShare(intent({ type: 'text', text: 'Cancel within 30 days', meta: { title: SELECT_MARKER } }))?.entry).toBe('select');
   });
 
-  it('prefers a document over images in a mixed share, and makes file paths into URIs', () => {
-    const share = pendingFromShare(intent({ type: 'file', files: [file({}), file({ fileName: 'Lease.pdf', mimeType: 'application/pdf', path: '/var/x/Lease.pdf', size: 2048 })] }));
+  it('reads a single document on its own, and makes file paths into URIs', () => {
+    const share = pendingFromShare(intent({ type: 'file', files: [file({ fileName: 'Lease.pdf', mimeType: 'application/pdf', path: '/var/x/Lease.pdf', size: 2048 })] }));
     expect(share).toEqual({ kind: 'file', entry: 'share', file: { uri: 'file:///var/x/Lease.pdf', name: 'Lease.pdf', mimeType: 'application/pdf', size: 2048 } });
+  });
+
+  it('offers a choice for a mixed share: each document, then all the images as one (P-13)', () => {
+    const pdf = file({ fileName: 'Lease.pdf', mimeType: 'application/pdf', path: '/var/x/Lease.pdf' });
+    const doc = file({ fileName: 'Terms.docx', mimeType: 'application/msword', path: '/var/x/Terms.docx' });
+    const share = pendingFromShare(intent({ type: 'file', files: [file({}), pdf, doc, file({ path: '/tmp/b.png' })] }));
+    expect(share).toMatchObject({
+      kind: 'choice',
+      options: [
+        { kind: 'file', file: { name: 'Lease.pdf' } },
+        { kind: 'file', file: { name: 'Terms.docx' } },
+        { kind: 'images', images: [{ uri: 'file:///tmp/a.png' }, { uri: 'file:///tmp/b.png' }] },
+      ],
+    });
   });
 
   it('turns shared images into screenshots in share order, cut at the limit', () => {
@@ -57,4 +71,9 @@ test('the share explainer is remembered once seen', async () => {
   expect(await shareExplainerSeen()).toBe(false);
   await markShareExplainerSeen();
   expect(await shareExplainerSeen()).toBe(true);
+});
+
+test("keeps Safari's page text with a shared link", () => {
+  const shared = pendingFromShare(intent({ webUrl: 'https://gym.example/terms', text: 'https://gym.example/terms', meta: { title: 'Terms', [PAGE_TEXT_KEY]: 'Your membership renews monthly.' } }));
+  expect(shared).toEqual({ kind: 'link', url: 'https://gym.example/terms', pageText: 'Your membership renews monthly.', entry: 'share' });
 });

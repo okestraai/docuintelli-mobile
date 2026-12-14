@@ -1,7 +1,7 @@
 // "Explain something" as a chat: what you share on the right, the plain-English read on the left, then follow-up questions.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  Alert, BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useFocusEffect } from 'expo-router';
@@ -22,6 +22,9 @@ import {
 import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
 import { PendingShare, ShareEntry, SharedFile, markShareExplainerSeen, shareExplainerSeen, useShareStore } from '../../lib/shareIntake';
 import { pickExplainFile, readFileBase64, sharedImagesToScreenshots } from '../../lib/explainFiles';
+import { readShotsOnDevice } from '../../lib/screenshotText';
+import { recognizeScreenText } from '../../../modules/screen-text';
+import { moveToSharingApp } from '../../../modules/share-entry';
 
 const SEVERITY_STYLE: Record<RedFlag['severity'], { bg: string; border: string; text: string }> = {
   high: { bg: colors.error[50], border: colors.error[200], text: colors.error[700] },
@@ -33,6 +36,8 @@ const SEVERITY_STYLE: Record<RedFlag['severity'], { bg: string; border: string; 
 interface Sent {
   text?: string;
   url?: string;
+  /** Safari's own page text, so the page needn't be fetched. */
+  pageText?: string;
   shots?: PickedScreenshot[];
   file?: SharedFile;
   /** Set when it came from another app's share or text selection. */
@@ -47,18 +52,23 @@ const MODE_ICON: Record<InputMode, (active: boolean) => React.ReactNode> = {
 };
 
 /** A share from another app as a chat message. */
-async function sharedMessage(share: PendingShare, maxImages: number): Promise<Sent> {
+type SingleShare = Exclude<PendingShare, { kind: 'choice' }>;
+
+async function sharedMessage(share: SingleShare, maxImages: number): Promise<Sent> {
   switch (share.kind) {
     case 'file':
       return { file: share.file, entry: share.entry };
     case 'images':
       return { shots: await sharedImagesToScreenshots(share.images.slice(0, maxImages)), entry: share.entry };
     case 'link':
-      return { url: share.url, text: share.text, entry: share.entry };
+      return { url: share.url, text: share.text, pageText: share.pageText, entry: share.entry };
     default:
       return { text: share.text, entry: share.entry };
   }
 }
+
+const pickerImagesLabel = (copy: { images_label: string; image_label?: string }, n: number) =>
+  n === 1 && copy.image_label ? copy.image_label : copy.images_label.replace('{n}', String(n));
 
 const failureMessage = (e: unknown) => (e instanceof ScreenReadFailure ? e.message : 'Something went wrong. Please try again.');
 const needsUpgrade = (e: unknown) => e instanceof ScreenReadFailure && e.upgradeRequired;
@@ -75,6 +85,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const [file, setFile] = useState<SharedFile | null>(null);
   // A first share waits here until the person has read the explainer.
   const [heldShare, setHeldShare] = useState<Sent | null>(null);
+  const [shareChoice, setShareChoice] = useState<Extract<PendingShare, { kind: 'choice' }> | null>(null);
   const [mode, setMode] = useState<InputMode>('text');
   const inputRef = useRef<TextInput>(null);
   const [busy, setBusy] = useState(false);
@@ -96,12 +107,32 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     getScreenReaderConfig().then(setConfig).catch((e) => setConfigError(failureMessage(e)));
   }, []);
 
+  // Opened by a share on Android, Back returns to the app that shared rather than DocuIntelli's home (G-A3).
+  const [fromShare, setFromShare] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!fromShare || Platform.OS !== 'android') return undefined;
+      const sub = BackHandler.addEventListener('hardwareBackPress', moveToSharingApp);
+      return () => sub.remove();
+    }, [fromShare]),
+  );
+
   // Something shared from another app is sent as soon as the config is in, once.
   useEffect(() => {
     if (!config || initialId) return;
     const share = useShareStore.getState().take();
     if (!share) return;
+    setFromShare(true);
     if (!config.enabled) return;
+    if (share.kind === 'choice') setShareChoice(share);
+    else openShare(share);
+    // openShare reads the latest state itself; this runs once per config.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, initialId]);
+
+  const openShare = (share: SingleShare) => {
+    if (!config) return;
+    setShareChoice(null);
     Promise.all([sharedMessage(share, config.limits.max_images), shareExplainerSeen()]).then(([message, seen]) => {
       if (message.shots) setMode('screenshots');
       else if (message.file) setMode('file');
@@ -109,9 +140,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       if (seen || !config.copy.share_explainer) sendFirst(message);
       else setHeldShare(message);
     });
-    // sendFirst reads the latest state itself; this runs once per config.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, initialId]);
+  };
 
   const load = useCallback(async () => {
     if (!readId) return;
@@ -158,11 +187,22 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const toInput = async (message: Sent): Promise<NewReadInput> => {
     const source = message.entry ? { entry: message.entry } : undefined;
     if (message.file) {
-      const data = await readFileBase64(message.file, config!.limits.max_file_bytes ?? config!.limits.max_request_bytes);
+      const data = await readFileBase64(message.file, config!.limits.max_file_bytes ?? config!.limits.max_request_bytes).catch(() => {
+        throw new ScreenReadFailure("This file couldn't be opened. Share it again, or save it as a PDF and share that.", 'SR_FILE_UNREADABLE', 422);
+      });
       if (data === null) throw new ScreenReadFailure('This file is too large to read. Share a shorter part, or the text.', 'SR_TOO_LARGE', 413);
       return { file: { name: message.file.name, data }, source };
     }
-    if (!message.shots) return message.url ? { url: message.url, text: message.text, source } : { text: message.text, source };
+    const accepts = config!.accepts ?? [];
+    if (!message.shots) {
+      if (!message.url) return { text: message.text, source };
+      const pageText = message.pageText && accepts.includes('page_text') ? message.pageText : undefined;
+      return { url: message.url, text: message.text, page_text: pageText, source };
+    }
+    if (accepts.includes('screenshot_texts')) {
+      const texts = await readShotsOnDevice(message.shots, recognizeScreenText);
+      if (texts) return { screenshot_texts: texts, source };
+    }
     const images = await screenshotsToBase64(message.shots, config!.limits.max_image_edge_px);
     const bytes = images.reduce((sum, b) => sum + b.length, 0);
     if (bytes > config!.limits.max_request_bytes) {
@@ -411,7 +451,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
               <Text style={styles.privacyText}>{config.copy.privacy_note}</Text>
             </View>
             {composing && config.copy.quota_text && <Text style={styles.quota} testID="explain-quota">{config.copy.quota_text}</Text>}
-            {composing && !sent && !heldShare && (config.copy.input_modes ?? []).length > 0 && (
+            {composing && !sent && !heldShare && !shareChoice && (config.copy.input_modes ?? []).length > 0 && (
               <View style={styles.modes}>
                 {config.copy.input_modes!.map((m) => {
                   const active = m.id === mode;
@@ -432,6 +472,22 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
               </View>
             )}
           </AssistantBubble>
+
+          {shareChoice && config.copy.share_picker && (
+            <AssistantBubble>
+              <Text style={styles.explainerTitle}>{config.copy.share_picker.title}</Text>
+              <View style={styles.choiceList}>
+                {shareChoice.options.map((option, i) => (
+                  <TouchableOpacity key={i} style={styles.mode} onPress={() => openShare(option)} accessibilityRole="button" testID={`explain-share-choice-${i}`}>
+                    {option.kind === 'file' ? <Paperclip size={14} color={colors.primary[700]} /> : <ImagePlus size={14} color={colors.primary[700]} />}
+                    <Text style={styles.modeText} numberOfLines={1}>
+                      {option.kind === 'file' ? option.file.name : pickerImagesLabel(config.copy.share_picker!, option.images.length)}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </AssistantBubble>
+          )}
 
           {heldShare && config.copy.share_explainer && (
             <>
@@ -849,6 +905,7 @@ const styles = StyleSheet.create({
   modeActive: { backgroundColor: colors.primary[600], borderColor: colors.primary[600] },
   modeText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
   modeTextActive: { color: colors.white },
+  choiceList: { gap: spacing.sm, alignItems: 'flex-start' },
   explainerTitle: { fontSize: typography.fontSize.base, fontWeight: typography.fontWeight.semibold, color: colors.slate[900], marginBottom: spacing.sm },
   explainerRow: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', marginTop: 4 },
   explainerText: { flex: 1, fontSize: typography.fontSize.sm, color: colors.slate[700], lineHeight: 19 },

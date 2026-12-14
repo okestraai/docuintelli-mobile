@@ -30,7 +30,7 @@ export interface ScreenRead {
   created_at: string;
   expires_at: string | null;
   saved_document_id: string | null;
-  source: { entry: string; platform: string; input: 'text' | 'url' | 'images'; url_domain?: string; label?: string };
+  source: { entry: string; platform: string; input: 'text' | 'url' | 'page' | 'images' | 'file'; url_domain?: string; label?: string };
   progress_steps?: string[];
   title?: string;
   doc_kind?: string | null;
@@ -46,7 +46,7 @@ export interface ScreenRead {
   banners?: { code: string; message: string }[];
   questions?: { question: string; answer: string; asked_at: string }[];
   keep_text?: string;
-  added?: { input: 'text' | 'url' | 'images'; label: string }[];
+  added?: { input: 'text' | 'url' | 'page' | 'images' | 'file'; label: string }[];
   add_more?: { allowed: boolean; reason: string | null };
   add_error?: ScreenReadError | null;
 }
@@ -74,8 +74,10 @@ export interface ScreenReaderConfig {
   paywall_teaser: boolean;
   retention_hours: number;
   server_ocr_other_scripts: boolean;
+  /** Body fields this server reads, such as screenshot_texts and page_text. */
+  accepts?: string[];
   limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number; max_additions?: number; max_file_bytes?: number };
-  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string } };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_picker?: { title: string; images_label: string; image_label?: string }; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string } };
 }
 
 /** The only text the app writes itself: what to say when the API can't be reached at all. */
@@ -144,6 +146,10 @@ export interface NewReadInput {
   url?: string;
   /** Base64 JPEG screenshots, already downscaled on the device. */
   images?: string[];
+  /** Text read from each screenshot on the phone, sent instead of the images. */
+  screenshot_texts?: string[];
+  /** A web page's own text from the browser, read instead of fetching url. */
+  page_text?: string;
   /** A shared document; the server works out its type from the bytes. */
   file?: { name: string; data: string };
   /** How the content arrived: pasted in the app, shared from another app, or selected text. */

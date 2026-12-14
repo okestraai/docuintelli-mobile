@@ -95,6 +95,7 @@
       "expo-apple-authentication",
       "expo-secure-store",
       "expo-updates",
+      "./plugins/withProcessText",
       [
         "expo-share-intent",
         {
@@ -108,10 +109,10 @@
             "NSExtensionActivationSupportsFileWithMaxCount": 5
           },
           "androidIntentFilters": ["text/*", "image/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/rtf"],
-          "androidMultiIntentFilters": ["image/*"]
+          "androidMultiIntentFilters": ["image/*", "*/*"],
+          "preprocessorInjectJS": "metas[\"docuintelli_page_text\"] = ((document.body && document.body.innerText) || \"\").slice(0, 200000);"
         }
-      ],
-      "./plugins/withProcessText"
+      ]
     ],
     "extra": {
       "router": {},

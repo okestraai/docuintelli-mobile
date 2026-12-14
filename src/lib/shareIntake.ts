@@ -8,6 +8,9 @@ export const SELECT_MARKER = 'docuintelli:select';
 
 export type ShareEntry = 'share' | 'select';
 
+/** The iOS share extension's page script puts Safari's visible page text under this key. */
+export const PAGE_TEXT_KEY = 'docuintelli_page_text';
+
 export interface SharedImage {
   uri: string;
   width: number;
@@ -23,35 +26,48 @@ export interface SharedFile {
 
 export type PendingShare =
   | { kind: 'text'; text: string; entry: ShareEntry }
-  | { kind: 'link'; url: string; text?: string; entry: ShareEntry }
+  | { kind: 'link'; url: string; text?: string; pageText?: string; entry: ShareEntry }
   | { kind: 'images'; images: SharedImage[]; entry: ShareEntry; truncated: boolean }
-  | { kind: 'file'; file: SharedFile; entry: ShareEntry };
+  | { kind: 'file'; file: SharedFile; entry: ShareEntry }
+  /** Several files, or files and images: the person picks one file or all the images (P-13). */
+  | { kind: 'choice'; options: Array<Extract<PendingShare, { kind: 'file' | 'images' }>>; entry: ShareEntry };
 
 const toUri = (path: string) => (/^[a-z]+:\/\//i.test(path) ? path : `file://${path}`);
 const isImage = (f: ShareIntentFile) => /^image\//i.test(f.mimeType ?? '');
 
-/** One input from a share: a document file first, then screenshots, then a link, then text. */
+/** One input from a share: files or screenshots (a choice when there are several), then a link, then text. */
 export function pendingFromShare(intent: ShareIntent | null | undefined, maxImages = Number.MAX_SAFE_INTEGER): PendingShare | null {
   if (!intent) return null;
   const entry: ShareEntry = intent.meta?.title === SELECT_MARKER ? 'select' : 'share';
   const files = (intent.files ?? []).filter((f) => f && f.path);
 
-  const doc = files.find((f) => !isImage(f));
-  if (doc) return { kind: 'file', entry, file: { uri: toUri(doc.path), name: doc.fileName || 'document', mimeType: doc.mimeType ?? '', size: doc.size ?? null } };
-
+  const docs = files.filter((f) => !isImage(f)).map((d) => ({
+    kind: 'file' as const,
+    entry,
+    file: { uri: toUri(d.path), name: d.fileName || 'document', mimeType: d.mimeType ?? '', size: d.size ?? null },
+  }));
   const images = files.filter(isImage);
-  if (images.length) {
-    return {
-      kind: 'images',
-      entry,
-      truncated: images.length > maxImages,
-      images: images.slice(0, maxImages).map((f) => ({ uri: toUri(f.path), width: f.width ?? 0, height: f.height ?? 0 })),
-    };
-  }
+  const imageSet = images.length
+    ? {
+        kind: 'images' as const,
+        entry,
+        truncated: images.length > maxImages,
+        images: images.slice(0, maxImages).map((f) => ({ uri: toUri(f.path), width: f.width ?? 0, height: f.height ?? 0 })),
+      }
+    : null;
+  const options = imageSet ? [...docs, imageSet] : docs;
+  if (options.length > 1) return { kind: 'choice', entry, options };
+  if (options.length === 1) return options[0];
 
   const text = (intent.text ?? '').trim();
   const url = intent.webUrl?.trim();
-  if (url) return text && text !== url ? { kind: 'link', url, text, entry } : { kind: 'link', url, entry };
+  if (url) {
+    const pageText = (intent.meta as Record<string, unknown> | undefined)?.[PAGE_TEXT_KEY];
+    const link: PendingShare = { kind: 'link', url, entry };
+    if (text && text !== url) link.text = text;
+    if (typeof pageText === 'string' && pageText.trim()) link.pageText = pageText;
+    return link;
+  }
   if (text) return { kind: 'text', text, entry };
   return null;
 }
