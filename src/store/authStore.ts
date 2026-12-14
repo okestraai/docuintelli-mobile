@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Alert } from 'react-native';
 import { removedMessage, useShareQueue } from '../lib/shareQueue';
+import { forgetScreenReaderConfig } from '../lib/screenReadsApi';
 import { takeCaptureResult } from '../../modules/screen-capture';
 import type { AuthSession, AuthUser } from '../lib/auth';
 import { auth } from '../lib/auth';
@@ -42,6 +43,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ session: null, user: null });
     // Shares waiting to be read leave with the account (S-3, A-12).
     const queue = useShareQueue.getState();
+    await forgetScreenReaderConfig();
     // A finished screen capture not yet opened counts as a pending share too.
     const captured = takeCaptureResult() ? 1 : 0;
     const removed = (await queue.clear()) + captured;

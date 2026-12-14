@@ -129,6 +129,16 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
   const [reminderSet, setReminderSet] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [pdfPassword, setPdfPassword] = useState('');
+  const heldShareRef = useRef<string | null>(null);
+  // Screenshots the person chose not to upload, so they can change their mind (P-15).
+  const [declined, setDeclined] = useState<Sent | null>(null);
+  useEffect(() => {
+    const held = heldShareRef.current;
+    if (!held || !read || read.status === 'processing' || (read.status === 'failed' && read.error && isLockedPdf(read.error.code))) return;
+    heldShareRef.current = null;
+    useShareQueue.getState().done(held);
+  }, [read]);
+
   // A message sent while the phone was offline, resent once it is back online (N-1).
   const waitingRef = useRef<Sent | null>(null);
   const [offlineWait, setOfflineWait] = useState(false);
@@ -326,6 +336,7 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     const { password: _password, ...shown } = message;
     setSent(shown);
     setSendError(null);
+    setDeclined(null);
     setBusy(true);
     attemptKey.current ??= newIdempotencyKey();
     scrollToEnd();
@@ -339,7 +350,9 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       attempt.current = 0;
       setStep(0);
       setReadId(created.id);
-      if (queuedRef.current) useShareQueue.getState().done(queuedRef.current);
+      // A shared file stays on the phone until its read settles, so a locked PDF can be sent again with its password.
+      if (queuedRef.current && message.file) heldShareRef.current = queuedRef.current;
+      else if (queuedRef.current) useShareQueue.getState().done(queuedRef.current);
     } catch (e) {
       // Only a phone that knows it is offline waits; an unreachable server gets the usual error and Try again.
       if (e instanceof ScreenReadFailure && e.code === 'OFFLINE' && !useAppStore.getState().isOnline) {
@@ -349,6 +362,7 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       } else {
         setSendError(failureMessage(e));
       }
+      setDeclined(e instanceof ScreenReadFailure && e.code === 'SR_NO_TEXT_FOUND' && message.shots ? message : null);
       setUpgradeOffer(needsUpgrade(e));
     } finally {
       setBusyNote(null);
@@ -463,6 +477,8 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     try {
       const documentId = await saveScreenRead(read.id);
       setRead({ ...read, saved_document_id: documentId, expires_at: null });
+      // The server's copy also updates what the read offers now that it is kept.
+      await load().catch(() => undefined);
     } catch (e) {
       setActionError(failureMessage(e));
       setUpgradeOffer(needsUpgrade(e));
@@ -479,6 +495,7 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       const { document_id } = await remindBeforeRenewal(read.id, `Renewal: ${read.title ?? 'Explained document'}`.slice(0, 200), reminderDate);
       setRead({ ...read, saved_document_id: document_id, expires_at: null });
       setReminderSet(reminderDate);
+      await load().catch(() => undefined);
       setReminderOpen(false);
     } catch (e) {
       setActionError(failureMessage(e));
@@ -498,11 +515,12 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
         onPress: async () => {
           try {
             await deleteScreenRead(read.id);
+            if (heldShareRef.current) useShareQueue.getState().done(heldShareRef.current);
+            heldShareRef.current = null;
             router.back();
           } catch (e) {
             setActionError(failureMessage(e));
             setUpgradeOffer(needsUpgrade(e));
-      setUpgradeOffer(needsUpgrade(e));
           }
         },
       },
@@ -706,6 +724,11 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
           {sendError && (
             <AssistantBubble tone="error">
               <Text style={styles.errorText} testID="explain-error">{sendError}</Text>
+              {declined && !busy && (
+                <View style={styles.chips}>
+                  <Chip label="Try again" onPress={() => sendFirst(declined)} primary />
+                </View>
+              )}
               {offlineWait && (
                 <View style={styles.chips}>
                   <Chip label="Cancel" onPress={cancelWaiting} />

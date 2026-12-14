@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ServerOcrCopy } from './screenshotText';
 // "Explain this": the app's side of /api/v1/screen-reads. Messages, limits and copy all come from the API.
 import { Platform } from 'react-native';
@@ -206,8 +207,25 @@ export async function listScreenReads(limit = 5, cursor?: string): Promise<{ ite
   return { items: data, nextCursor: typeof meta.next_cursor === 'string' ? meta.next_cursor : null };
 }
 
+const CONFIG_KEY = 'screen-reader-config';
+
+/** The server's settings and wording; offline, the last copy kept on the phone, so a share can wait for the network (N-1). */
 export async function getScreenReaderConfig(): Promise<ScreenReaderConfig> {
-  return (await call<ScreenReaderConfig>('/config')).data;
+  try {
+    const config = (await call<ScreenReaderConfig>('/config')).data;
+    AsyncStorage.setItem(CONFIG_KEY, JSON.stringify(config)).catch(() => undefined);
+    return config;
+  } catch (e) {
+    if (!(e instanceof ScreenReadFailure && e.code === 'OFFLINE')) throw e;
+    const saved = await AsyncStorage.getItem(CONFIG_KEY).catch(() => null);
+    if (!saved) throw e;
+    return JSON.parse(saved) as ScreenReaderConfig;
+  }
+}
+
+/** Forgets the kept settings, which include the account's quota, as on sign-out. */
+export async function forgetScreenReaderConfig(): Promise<void> {
+  await AsyncStorage.removeItem(CONFIG_KEY).catch(() => undefined);
 }
 
 export async function askScreenRead(id: string, question: string): Promise<{ question: string; answer: string; asked_at: string }> {

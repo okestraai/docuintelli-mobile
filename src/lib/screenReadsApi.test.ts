@@ -1,5 +1,6 @@
-import { retryWhenBusy, addToScreenRead, createScreenRead, getScreenRead, listScreenReads, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
+import { retryWhenBusy, addToScreenRead, createScreenRead, forgetScreenReaderConfig, getScreenRead, getScreenReaderConfig, listScreenReads, pollDelayMs, saveScreenRead, ScreenReadFailure, OFFLINE_MESSAGE } from './screenReadsApi';
 
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('./config', () => ({ API_BASE: 'https://api.test' }));
 jest.mock('./deviceId', () => ({ getDeviceId: jest.fn().mockResolvedValue('device-1') }));
 jest.mock('./auth', () => ({
@@ -17,6 +18,17 @@ const respond = (status: number, body: unknown, headers: Record<string, string> 
 afterEach(() => jest.restoreAllMocks());
 
 describe('Explain this API client', () => {
+  it('uses the last settings kept on the phone while offline, and forgets them on sign-out (N-1)', async () => {
+    const config = { enabled: true, copy: { offline_waiting: 'Waiting' } };
+    respond(200, { data: config, error: null, meta: {} });
+    await expect(getScreenReaderConfig()).resolves.toEqual(config);
+    await new Promise((r) => setTimeout(r, 0));
+    jest.spyOn(globalThis, 'fetch' as any).mockRejectedValue(new TypeError('Network request failed'));
+    await expect(getScreenReaderConfig()).resolves.toEqual(config);
+    await forgetScreenReaderConfig();
+    await expect(getScreenReaderConfig()).rejects.toMatchObject({ code: 'OFFLINE' });
+  });
+
   it('creates a read with the idempotency key, device ID and source', async () => {
     const fetch = respond(202, { data: { id: 'r1', status: 'processing' }, error: null, meta: { existing: false } });
     await expect(createScreenRead({ text: 'Terms' }, 'app-key-12345')).resolves.toEqual({ id: 'r1', status: 'processing', existing: false });
