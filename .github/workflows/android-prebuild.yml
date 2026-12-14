@@ -1,11 +1,11 @@
-# Keeps the committed Android manifest in step with app.json and the config plugins (G-A1).
-name: Android manifest
+# The Android project is generated from app.json and plugins/; this checks the generated project keeps every required setting (D-4).
+name: Android prebuild
 on:
   pull_request:
   push:
     branches: [pre-dev, master]
 jobs:
-  manifest:
+  prebuild:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,4 +14,4 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run check:android-manifest
+      - run: npm run check:android-prebuild

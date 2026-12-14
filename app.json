@@ -53,8 +53,11 @@
         "CAMERA",
         "android.permission.CAMERA",
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.USE_FINGERPRINT"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "intentFilters": [
         {
@@ -84,6 +87,7 @@
     },
     "scheme": "docuintelli",
     "plugins": [
+      "./plugins/withAndroidHardening",
       "expo-router",
       "expo-camera",
       "expo-document-picker",

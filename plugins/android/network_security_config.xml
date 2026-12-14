@@ -5,10 +5,10 @@
   <domain-config>
     <domain includeSubdomains="false">docuintelli.com</domain>
     <pin-set expiration="2027-06-01">
-      <!-- Leaf certificate SPKI SHA-256 -->
-      <pin digest="SHA-256">sATf4+jHZQLPTTG7MKMCLS6/UYx+tUflX6i5zhlJgKI=</pin>
-      <!-- Intermediate CA SPKI SHA-256 (backup — survives leaf rotation) -->
+      <!-- Intermediate CA (Google Trust Services WE1); leaf certificates renew too often to pin -->
       <pin digest="SHA-256">kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4=</pin>
+      <!-- Root CA (GTS Root R4), so a new intermediate under the same root still connects -->
+      <pin digest="SHA-256">mEflZT5enoR1FuXLgYYGqnVEoZvmf9c2bVBpiOjYQ0c=</pin>
     </pin-set>
   </domain-config>
 
