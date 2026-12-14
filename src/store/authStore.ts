@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { Alert } from 'react-native';
+import { removedMessage, useShareQueue } from '../lib/shareQueue';
 import type { AuthSession, AuthUser } from '../lib/auth';
 import { auth } from '../lib/auth';
 
@@ -37,5 +39,9 @@ export const useAuthStore = create<AuthState>((set) => ({
   signOut: async () => {
     await auth.signOut();
     set({ session: null, user: null });
+    // Shares waiting to be read leave with the account (S-3, A-12).
+    const queue = useShareQueue.getState();
+    const removed = await queue.clear();
+    if (removed > 0) Alert.alert('', removedMessage(removed, queue.removedCopy));
   },
 }));

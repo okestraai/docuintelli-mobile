@@ -1,5 +1,5 @@
 // "Explain something" as a chat: what you share on the right, the plain-English read on the left, then follow-up questions.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Info, Link2, Lock, Paperclip, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
+  AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Inbox, Info, Link2, Lock, Paperclip, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
 } from 'lucide-react-native';
 import GradientIcon from '../ui/GradientIcon';
 import LoadingSpinner from '../ui/LoadingSpinner';
@@ -20,7 +20,9 @@ import {
   getScreenRead, getScreenReaderConfig, newIdempotencyKey, pollDelayMs, saveScreenRead,
 } from '../../lib/screenReadsApi';
 import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
-import { PendingShare, ShareEntry, SharedFile, markShareExplainerSeen, shareExplainerSeen, useShareStore } from '../../lib/shareIntake';
+import { PendingShare, ShareEntry, SharedFile, markShareExplainerSeen, markShareTipSeen, shareExplainerSeen, shareTipSeen } from '../../lib/shareIntake';
+import ShareTip from './ShareTip';
+import { useShareQueue } from '../../lib/shareQueue';
 import { pickExplainFile, readFileBase64, sharedImagesToScreenshots } from '../../lib/explainFiles';
 import { readShotsOnDevice } from '../../lib/screenshotText';
 import { recognizeScreenText } from '../../../modules/screen-text';
@@ -73,7 +75,7 @@ const pickerImagesLabel = (copy: { images_label: string; image_label?: string },
 const failureMessage = (e: unknown) => (e instanceof ScreenReadFailure ? e.message : 'Something went wrong. Please try again.');
 const needsUpgrade = (e: unknown) => e instanceof ScreenReadFailure && e.upgradeRequired;
 
-export default function ExplainChat({ readId: initialId }: { readId?: string }) {
+export default function ExplainChat({ readId: initialId, shareId }: { readId?: string; shareId?: string }) {
   const [config, setConfig] = useState<ScreenReaderConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
   const [readId, setReadId] = useState<string | undefined>(initialId);
@@ -104,7 +106,12 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
   const attemptKey = useRef<string | null>(null);
 
   useEffect(() => {
-    getScreenReaderConfig().then(setConfig).catch((e) => setConfigError(failureMessage(e)));
+    getScreenReaderConfig()
+      .then((c) => {
+        setConfig(c);
+        useShareQueue.getState().setRemovedCopy(c.copy.share_queue);
+      })
+      .catch((e) => setConfigError(failureMessage(e)));
   }, []);
 
   // Opened by a share on Android, Back returns to the app that shared rather than DocuIntelli's home (G-A3).
@@ -117,18 +124,58 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
     }, [fromShare]),
   );
 
-  // Something shared from another app is sent as soon as the config is in, once.
+  // iOS puts new apps at the end of the share row, so a one-time tip shows how to pin DocuIntelli (I-1).
+  const [showTip, setShowTip] = useState(false);
   useEffect(() => {
-    if (!config || initialId) return;
-    const share = useShareStore.getState().take();
-    if (!share) return;
-    setFromShare(true);
-    if (!config.enabled) return;
-    if (share.kind === 'choice') setShareChoice(share);
-    else openShare(share);
+    if (Platform.OS !== 'ios' || initialId || shareId) return;
+    shareTipSeen().then((seen) => setShowTip(!seen));
+  }, [initialId, shareId]);
+  const dismissTip = () => {
+    setShowTip(false);
+    markShareTipSeen();
+  };
+
+  // The queued share this screen reads; it stays on disk until its read starts (A-5, A-13).
+  const [queuedId, setQueuedId] = useState<string | null>(null);
+  // sendFirst runs from a closure made before the state updates, so it reads the id from here.
+  const queuedRef = useRef<string | null>(null);
+  const queued = useShareQueue((s) => s.items);
+  const waiting = useMemo(() => queued.filter((i) => i.id !== queuedId), [queued, queuedId]);
+
+  useEffect(() => {
+    if (!config || initialId || !shareId) return;
+    let live = true;
+    const queue = useShareQueue.getState();
+    (queue.loaded ? Promise.resolve() : queue.load()).then(() => {
+      const item = useShareQueue.getState().get(shareId);
+      if (!live || !item) return;
+      setFromShare(true);
+      setQueuedId(item.id);
+      queuedRef.current = item.id;
+      if (!config.enabled) return;
+      if (item.share.kind === 'choice') setShareChoice(item.share);
+      else openShare(item.share);
+    });
+    return () => {
+      live = false;
+    };
     // openShare reads the latest state itself; this runs once per config.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, initialId]);
+  }, [config, initialId, shareId]);
+
+  // New shares wait behind this one instead of opening over it.
+  useEffect(() => {
+    if (!queuedId) return undefined;
+    useShareQueue.getState().setActive(queuedId);
+    return () => {
+      if (useShareQueue.getState().activeId === queuedId) useShareQueue.getState().setActive(null);
+    };
+  }, [queuedId]);
+
+  const readNext = () => {
+    const next = waiting[0];
+    if (next) router.replace({ pathname: '/explain/new', params: { share: next.id } });
+  };
 
   const openShare = (share: SingleShare) => {
     if (!config) return;
@@ -230,6 +277,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       attempt.current = 0;
       setStep(0);
       setReadId(created.id);
+      if (queuedRef.current) useShareQueue.getState().done(queuedRef.current);
     } catch (e) {
       setSendError(failureMessage(e));
       setUpgradeOffer(needsUpgrade(e));
@@ -419,7 +467,7 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
       <SafeAreaView style={styles.safe} edges={['bottom']}>
         {header}
         <View style={styles.center}>
-          <Text style={styles.centerText}>{configError ?? "Explain isn't available right now."}</Text>
+          <Text style={styles.centerText}>{configError ?? (queuedId && config?.copy.unavailable) ?? "Explain isn't available right now."}</Text>
         </View>
       </SafeAreaView>
     );
@@ -472,6 +520,8 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
               </View>
             )}
           </AssistantBubble>
+
+          {showTip && composing && !sent && config.copy.share_tip && <ShareTip tip={config.copy.share_tip} onDismiss={dismissTip} />}
 
           {shareChoice && config.copy.share_picker && (
             <AssistantBubble>
@@ -640,6 +690,18 @@ export default function ExplainChat({ readId: initialId }: { readId?: string }) 
             </>
           )}
         </ScrollView>
+
+        {waiting.length > 0 && config.copy.share_queue && (
+          <View style={styles.waiting} testID="explain-waiting">
+            <Inbox size={16} color={colors.primary[700]} />
+            <Text style={styles.waitingText}>
+              {waiting.length === 1 ? config.copy.share_queue.waiting_one : config.copy.share_queue.waiting.replace('{n}', String(waiting.length))}
+            </Text>
+            <TouchableOpacity onPress={readNext} disabled={busy} accessibilityRole="button" testID="explain-read-next">
+              <Text style={styles.waitingAction}>{config.copy.share_queue.next_label}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {showComposer && (
           <View style={styles.composer}>
@@ -906,6 +968,12 @@ const styles = StyleSheet.create({
   modeText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
   modeTextActive: { color: colors.white },
   choiceList: { gap: spacing.sm, alignItems: 'flex-start' },
+  waiting: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginHorizontal: spacing.lg, marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.lg, backgroundColor: colors.primary[50],
+  },
+  waitingText: { flex: 1, fontSize: typography.fontSize.sm, color: colors.slate[700] },
+  waitingAction: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.semibold, color: colors.primary[700] },
   explainerTitle: { fontSize: typography.fontSize.base, fontWeight: typography.fontWeight.semibold, color: colors.slate[900], marginBottom: spacing.sm },
   explainerRow: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', marginTop: 4 },
   explainerText: { flex: 1, fontSize: typography.fontSize.sm, color: colors.slate[700], lineHeight: 19 },

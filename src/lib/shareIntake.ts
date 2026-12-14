@@ -1,5 +1,4 @@
-// Turns what another app shared into one Explain input, and holds it until the Explain screen takes it.
-import { create } from 'zustand';
+// Turns what another app shared into one Explain input.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ShareIntent, ShareIntentFile } from 'expo-share-intent';
 
@@ -72,23 +71,6 @@ export function pendingFromShare(intent: ShareIntent | null | undefined, maxImag
   return null;
 }
 
-interface ShareStore {
-  pending: PendingShare | null;
-  setPending: (share: PendingShare | null) => void;
-  /** Hands the share to the Explain screen once; later calls get nothing. */
-  take: () => PendingShare | null;
-}
-
-export const useShareStore = create<ShareStore>((set, get) => ({
-  pending: null,
-  setPending: (pending) => set({ pending }),
-  take: () => {
-    const share = get().pending;
-    if (share) set({ pending: null });
-    return share;
-  },
-}));
-
 const EXPLAINER_KEY = 'explain.shareExplainerSeen';
 
 /** Whether the one-time explainer before the first share has been accepted on this device. */
@@ -98,4 +80,15 @@ export async function shareExplainerSeen(): Promise<boolean> {
 
 export async function markShareExplainerSeen(): Promise<void> {
   await AsyncStorage.setItem(EXPLAINER_KEY, '1').catch(() => {});
+}
+
+const TIP_KEY = 'explain.shareTipSeen';
+
+/** Whether the iOS tip on finding DocuIntelli in the share menu has been dismissed (I-1). */
+export async function shareTipSeen(): Promise<boolean> {
+  return (await AsyncStorage.getItem(TIP_KEY).catch(() => null)) === '1';
+}
+
+export async function markShareTipSeen(): Promise<void> {
+  await AsyncStorage.setItem(TIP_KEY, '1').catch(() => {});
 }

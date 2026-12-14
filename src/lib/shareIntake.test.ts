@@ -1,4 +1,4 @@
-import { markShareExplainerSeen, PAGE_TEXT_KEY, pendingFromShare, SELECT_MARKER, shareExplainerSeen, useShareStore } from './shareIntake';
+import { markShareExplainerSeen, markShareTipSeen, PAGE_TEXT_KEY, pendingFromShare, SELECT_MARKER, shareExplainerSeen, shareTipSeen } from './shareIntake';
 import type { ShareIntent, ShareIntentFile } from 'expo-share-intent';
 
 const mockStore = new Map<string, string>();
@@ -59,12 +59,10 @@ describe('pendingFromShare', () => {
   });
 });
 
-describe('useShareStore', () => {
-  it('hands a share to the Explain screen only once', () => {
-    useShareStore.getState().setPending({ kind: 'text', text: 'x', entry: 'share' });
-    expect(useShareStore.getState().take()).toEqual({ kind: 'text', text: 'x', entry: 'share' });
-    expect(useShareStore.getState().take()).toBeNull();
-  });
+test('the share menu tip is shown until dismissed (I-1)', async () => {
+  expect(await shareTipSeen()).toBe(false);
+  await markShareTipSeen();
+  expect(await shareTipSeen()).toBe(true);
 });
 
 test('the share explainer is remembered once seen', async () => {
