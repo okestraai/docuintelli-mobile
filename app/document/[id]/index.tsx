@@ -61,6 +61,7 @@ import { spacing, borderRadius } from '../../../src/theme/spacing';
 import DateField from '../../../src/components/ui/DateField';
 import ScrollView from '../../../src/components/ui/KeyboardScrollView';
 import { getScreenWidth, getScreenHeight } from '../../../src/utils/dimensions';
+import { askForNotifications } from '../../../src/services/pushNotifications';
 
 // Only import WebView on native platforms
 let WebView: any = null;
@@ -448,6 +449,8 @@ export default function DocumentViewerScreen() {
       if (Object.keys(metadata).length > 0) {
         const result = await updateDocumentMetadata(doc.id, metadata);
         if (!result.success) { showToast(result.error || 'Update failed', 'error'); setSaving(false); return; }
+        // A new date to be reminded about is the moment to offer notifications (G-A7).
+        if (metadata.expirationDate) askForNotifications('reminder').catch(() => undefined);
       }
 
       for (const ef of editFiles) {

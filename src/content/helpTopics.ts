@@ -97,7 +97,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     iconBg: colors.slate[100],
     questions: [
       { question: 'How do I change my display name?', answer: 'Go to Settings > Edit Profile. Update your display name and tap Save Changes.' },
-      { question: 'How do I manage notifications?', answer: 'Go to Settings > Notifications. Toggle each category on/off to control what emails you receive. Critical security emails are always sent.' },
+      { question: 'How do I manage notifications?', answer: 'Go to Settings > Notifications. Phone notifications shows whether reminders and alerts arrive on this phone, with a button to turn them on. Toggle each category on/off to control what emails you receive. Critical security emails are always sent.' },
       { question: 'How do I reset my password?', answer: 'Go to Settings > Security and use "Send Reset Email Instead" to receive a password reset link, or enter your current and new passwords to change it directly.' },
     ],
   },

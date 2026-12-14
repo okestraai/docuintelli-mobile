@@ -68,8 +68,8 @@ export default function RootLayout() {
   const [unlocking, setUnlocking] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
 
-  // Initialize push notifications when authenticated
-  usePushNotifications();
+  // Registers for push once signed in, only if already allowed; the app asks at helpful moments instead of at launch.
+  usePushNotifications(!!session);
 
   // Poll for notification unread count (60s interval, pauses when backgrounded)
   useNotifications();

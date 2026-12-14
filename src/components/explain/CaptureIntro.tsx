@@ -4,6 +4,7 @@ import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
+import { registerIfAllowed } from '../../services/pushNotifications';
 import { ShieldCheck } from 'lucide-react-native';
 import LoadingSpinner from '../ui/LoadingSpinner';
 import { colors } from '../../theme/colors';
@@ -23,7 +24,10 @@ async function notificationsAllowed(): Promise<boolean> {
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
   if (!current.canAskAgain) return false;
-  return (await Notifications.requestPermissionsAsync()).granted;
+  const granted = (await Notifications.requestPermissionsAsync()).granted;
+  // Capture asks for its own controls; once allowed, the phone is registered for push as well.
+  if (granted) registerIfAllowed().catch(() => undefined);
+  return granted;
 }
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));

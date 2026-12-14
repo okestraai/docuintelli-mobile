@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ServerOcrCopy } from './screenshotText';
+import type { NotificationPromptCopy } from '../services/pushNotifications';
 // "Explain this": the app's side of /api/v1/screen-reads. Messages, limits and copy all come from the API.
 import { Platform } from 'react-native';
 import { auth } from './auth';
@@ -98,7 +99,7 @@ export interface ScreenReaderConfig {
   /** Body fields this server reads, such as screenshot_texts and page_text. */
   accepts?: string[];
   limits: { max_text_chars: number; max_raw_bytes: number; max_images: number; max_image_edge_px: number; short_text_chars: number; max_question_chars: number; max_request_bytes: number; max_additions?: number; max_file_bytes?: number };
-  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_picker?: { title: string; images_label: string; image_label?: string }; share_queue?: { waiting: string; waiting_one: string; pending?: string; pending_one?: string; next_label: string; removed: string; removed_one: string }; unavailable?: string; share_tip?: { title: string; steps: string[]; dismiss_label: string }; share_shortcut_label?: string; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string }; capture?: CaptureCopy; offline_waiting?: string; reminder?: ReminderCopy; pdf_password?: { title: string; hint: string; placeholder: string; submit_label: string }; server_ocr?: ServerOcrCopy };
+  copy: { title: string; subtitle: string; privacy_note: string; disclaimer: string; quota_text: string | null; placeholder?: string; question_placeholder?: string; input_modes?: { id: InputMode; label: string; placeholder: string }[]; history_title?: string; add_more_label?: string; add_more_placeholder?: string; add_more_hint?: string; history_empty?: string; file_types_hint?: string; shared_note?: string; share_picker?: { title: string; images_label: string; image_label?: string }; share_queue?: { waiting: string; waiting_one: string; pending?: string; pending_one?: string; next_label: string; removed: string; removed_one: string }; unavailable?: string; share_tip?: { title: string; steps: string[]; dismiss_label: string }; share_shortcut_label?: string; notify_prompts?: { slow_read?: NotificationPromptCopy; reminder?: NotificationPromptCopy }; share_explainer?: { title: string; points: string[]; continue_label: string; cancel_label: string }; capture?: CaptureCopy; offline_waiting?: string; reminder?: ReminderCopy; pdf_password?: { title: string; hint: string; placeholder: string; submit_label: string }; server_ocr?: ServerOcrCopy };
 }
 
 /** The only text the app writes itself: what to say when the API can't be reached at all. */

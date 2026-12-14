@@ -41,6 +41,7 @@ import DateField from '../src/components/ui/DateField';
 import ScrollView from '../src/components/ui/KeyboardScrollView';
 import { usePaymentsOn } from '../src/lib/appConfig';
 import { planDisplayName } from '../src/lib/planNames';
+import { askForNotifications } from '../src/services/pushNotifications';
 
 type UploadTab = 'file' | 'url';
 
@@ -282,6 +283,8 @@ export default function UploadScreen() {
       showToast(isRenewal ? 'Renewal uploaded successfully' : 'Document uploaded successfully', 'success');
       if (expirationDate) completeStepById('set-expiration');
       goBack('/(tabs)/vault');
+      // A date to be reminded about is the moment to offer notifications (G-A7).
+      if (expirationDate) askForNotifications('reminder').catch(() => undefined);
     } catch (err) {
       showProblem(err instanceof Error ? err.message : 'Upload failed');
     } finally {

@@ -17,6 +17,7 @@ import Button from '../../src/components/ui/Button';
 import GradientIcon from '../../src/components/ui/GradientIcon';
 import LoadingSpinner from '../../src/components/ui/LoadingSpinner';
 import Toast from '../../src/components/ui/Toast';
+import PhoneNotificationsCard from '../../src/components/settings/PhoneNotificationsCard';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing, borderRadius } from '../../src/theme/spacing';
@@ -161,6 +162,8 @@ export default function PreferencesScreen() {
             <Text style={styles.pageSubtitle}>Choose what emails you receive</Text>
           </View>
         </View>
+
+        <PhoneNotificationsCard />
 
         {/* Free-plan notice — notification emails only send on paid plans */}
         {!emailNotificationsEnabled && (

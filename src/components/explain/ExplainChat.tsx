@@ -22,6 +22,7 @@ import {
 import { PickedScreenshot, pickScreenshots, screenshotsToBase64 } from '../../lib/screenshotPicker';
 import { PendingShare, ShareEntry, SharedFile, markShareExplainerSeen, markShareTipSeen, shareExplainerSeen, shareTipSeen } from '../../lib/shareIntake';
 import ShareTip from './ShareTip';
+import { askForNotifications } from '../../services/pushNotifications';
 import { useShareQueue } from '../../lib/shareQueue';
 import { useAppStore } from '../../store/appStore';
 import DateField from '../ui/DateField';
@@ -31,6 +32,8 @@ import { ServerOcrCopy, mayUploadScreenshots, readShotsOnDevice } from '../../li
 import { recognizeScreenText } from '../../../modules/screen-text';
 import { moveToSharingApp } from '../../../modules/share-entry';
 import { screenCaptureAvailable } from '../../../modules/screen-capture';
+
+const SLOW_READ_MS = 8000;
 
 const SEVERITY_STYLE: Record<RedFlag['severity'], { bg: string; border: string; text: string }> = {
   high: { bg: colors.error[50], border: colors.error[200], text: colors.error[700] },
@@ -271,6 +274,15 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
     }, [load]),
   );
 
+  // A read still going after 8 seconds is the moment to offer a notification when it is ready (G-A7, N-2).
+  useEffect(() => {
+    if (read?.status !== 'processing') return undefined;
+    const t = setTimeout(() => {
+      askForNotifications('slow_read', config?.copy.notify_prompts?.slow_read).catch(() => undefined);
+    }, SLOW_READ_MS);
+    return () => clearTimeout(t);
+  }, [read?.status, config]);
+
   useEffect(() => {
     if (read?.status !== 'processing') return;
     const last = (read.progress_steps?.length ?? 1) - 1;
@@ -497,6 +509,7 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       setReminderSet(reminderDate);
       await load().catch(() => undefined);
       setReminderOpen(false);
+      askForNotifications('reminder', config?.copy.notify_prompts?.reminder).catch(() => undefined);
     } catch (e) {
       setActionError(failureMessage(e));
       setUpgradeOffer(needsUpgrade(e));
