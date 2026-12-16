@@ -4,6 +4,7 @@ import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import AppHeader from '../src/components/ui/AppHeader';
+import HeaderIconButton from '../src/components/ui/HeaderIconButton';
 import TopBannerArea from '../src/components/ui/TopBannerArea';
 import { ShareIntentProvider } from 'expo-share-intent';
 import NetInfo from '@react-native-community/netinfo';
@@ -288,13 +289,9 @@ export default function RootLayout() {
           headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: colors.slate[50] },
           headerLeft: () => (
-            <TouchableOpacity
-              onPress={() => goBack()}
-              style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.slate[100], alignItems: 'center', justifyContent: 'center', marginRight: 8 }}
-              activeOpacity={0.7}
-            >
+            <HeaderIconButton onPress={() => goBack()} accessibilityLabel="Back">
               <ArrowLeft size={20} color={colors.slate[700]} strokeWidth={2} />
-            </TouchableOpacity>
+            </HeaderIconButton>
           ),
         }}
       >

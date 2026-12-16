@@ -10,6 +10,8 @@ import {
   AlertTriangle, CalendarClock, CheckCircle2, Clock, FileText, FilePlus, History, ImagePlus, Inbox, Info, Link2, Lock, Paperclip, ScanText, Send, ShieldCheck, Sparkles, SquarePen, Trash2, Vault, X,
 } from 'lucide-react-native';
 import GradientIcon from '../ui/GradientIcon';
+import AppHeader from '../ui/AppHeader';
+import HeaderIconButton from '../ui/HeaderIconButton';
 import LoadingSpinner from '../ui/LoadingSpinner';
 import ChatMarkdown from '../chat/ChatMarkdown';
 import { colors } from '../../theme/colors';
@@ -589,15 +591,16 @@ export default function ExplainChat({ readId: initialId, shareId }: { readId?: s
       options={{
         title,
         headerShown: true,
+        ...(Platform.OS === 'ios' ? { header: AppHeader } : null),
         headerRight: () => (
           <View style={styles.headerActions}>
-            <TouchableOpacity onPress={() => router.push('/explain/history')} accessibilityLabel="Your reads" hitSlop={10} testID="explain-history">
+            <HeaderIconButton onPress={() => router.push('/explain/history')} accessibilityLabel="Your reads" testID="explain-history">
               <History size={20} color={colors.primary[700]} />
-            </TouchableOpacity>
+            </HeaderIconButton>
             {readId && (
-              <TouchableOpacity onPress={() => router.replace('/explain/new')} accessibilityLabel="New read" hitSlop={10}>
+              <HeaderIconButton onPress={() => router.replace('/explain/new')} accessibilityLabel="New read">
                 <SquarePen size={20} color={colors.primary[700]} />
-              </TouchableOpacity>
+              </HeaderIconButton>
             )}
           </View>
         ),
@@ -1170,7 +1173,7 @@ const styles = StyleSheet.create({
   sentFile: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
   sentShot: { width: 64, height: 112, borderRadius: borderRadius.md, backgroundColor: colors.slate[200] },
 
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   keep: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginLeft: 36, backgroundColor: colors.slate[100], borderRadius: borderRadius.full, paddingHorizontal: 8, paddingVertical: 3 },
   keepSaved: { backgroundColor: colors.primary[50] },
   keepText: { fontSize: 12, color: colors.slate[600] },

@@ -1,9 +1,11 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Lock, Plus, Vault } from 'lucide-react-native';
+import AppHeader from '../../src/components/ui/AppHeader';
 import Button from '../../src/components/ui/Button';
+import HeaderIconButton from '../../src/components/ui/HeaderIconButton';
 import LoadingSpinner from '../../src/components/ui/LoadingSpinner';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
@@ -73,10 +75,11 @@ export default function ExplainHistoryScreen() {
       options={{
         title: config?.copy.history_title ?? 'Your reads',
         headerShown: true,
+        ...(Platform.OS === 'ios' ? { header: AppHeader } : null),
         headerRight: () => (
-          <TouchableOpacity onPress={() => router.push('/explain/new')} accessibilityLabel="New read" hitSlop={10}>
-            <Plus size={22} color={colors.primary[700]} />
-          </TouchableOpacity>
+          <HeaderIconButton onPress={() => router.push('/explain/new')} accessibilityLabel="New read">
+            <Plus size={20} color={colors.primary[700]} />
+          </HeaderIconButton>
         ),
       }}
     />
