@@ -57,3 +57,7 @@ modules/*/android/build/
 
 # Store demo videos are uploaded to the store, not kept in git
 docs/release/*.mp4
+
+# Firebase settings live as a secret file on Expo
+google-services.json
+*firebase-adminsdk*.json

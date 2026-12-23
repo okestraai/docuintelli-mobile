@@ -6,3 +6,5 @@ dist/
 web-build/
 *.log
 .claude/
+google-services.json
+*firebase-adminsdk*.json
