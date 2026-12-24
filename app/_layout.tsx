@@ -33,6 +33,7 @@ import DunningBanner from '../src/components/ui/DunningBanner';
 import PersistentTabBar from '../src/components/PersistentTabBar';
 import DeviceLimitModal from '../src/components/DeviceLimitModal';
 import ShareIntakeBridge from '../src/components/ShareIntakeBridge';
+import PushTapGate from '../src/components/PushTapGate';
 import { installDeviceLimitInterceptor } from '../src/lib/deviceLimitInterceptor';
 import { GoalBubbleProvider } from '../src/contexts/GoalBubbleContext';
 import { colors } from '../src/theme/colors';
@@ -270,6 +271,7 @@ export default function RootLayout() {
     <ErrorBoundary>
     <ShareIntentProvider>
     <ShareIntakeBridge />
+    <PushTapGate />
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
     <ToastProvider>
     <SubscriptionProvider>
