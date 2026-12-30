@@ -37,6 +37,8 @@ export interface Subscription {
   status: 'active' | 'canceling' | 'canceled' | 'expired' | 'trialing';
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
+  // From the server: a card subscription is running (late payments included). Never sell a store plan on top.
+  billed_by_card?: boolean;
   // Set when the plan is paid through Apple or Google.
   iap_source?: string | null;
   document_limit: number;

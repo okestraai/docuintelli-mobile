@@ -1,4 +1,4 @@
-import { paysForPlan, planDisplayName } from './planNames';
+import { billedByCard, paysForPlan, planDisplayName } from './planNames';
 import { paymentsOn } from './appConfig';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
@@ -41,5 +41,17 @@ describe('paymentsOn', () => {
     expect(paymentsOn({ paymentsEnabled: false } as any)).toBe(false);
     expect(paymentsOn({} as any)).toBe(true);
     expect(paymentsOn(null)).toBe(true);
+  });
+});
+
+describe('billedByCard', () => {
+  it('follows the server, which counts late card payments', () => {
+    expect(billedByCard({ status: 'expired', stripe_subscription_id: 'sub_1', billed_by_card: true })).toBe(true);
+    expect(billedByCard({ status: 'active', stripe_subscription_id: 'sub_1', billed_by_card: false })).toBe(false);
+  });
+  it('falls back to a live card subscription on an older server', () => {
+    expect(billedByCard({ status: 'active', stripe_subscription_id: 'sub_1' })).toBe(true);
+    expect(billedByCard({ status: 'canceled', stripe_subscription_id: 'sub_1' })).toBe(false);
+    expect(billedByCard(null)).toBe(false);
   });
 });

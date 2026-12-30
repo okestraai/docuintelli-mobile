@@ -36,7 +36,7 @@ import {
 import InAppBrowser from '../src/components/ui/InAppBrowser';
 import { useSubscription } from '../src/hooks/useSubscription';
 import { useAppConfig, useAppConfigSettled, usePaymentsOn } from '../src/lib/appConfig';
-import { paysForPlan } from '../src/lib/planNames';
+import { billedByCard, paysForPlan } from '../src/lib/planNames';
 import PlansScreen from '../src/components/subscription/PlansScreen';
 import Card from '../src/components/ui/Card';
 import Button from '../src/components/ui/Button';
@@ -547,7 +547,7 @@ function PaidBillingScreen() {
     if (planId === subscription.plan) return;
 
     // Buying in the store on top of a running card subscription would charge the person twice.
-    if (isNativeIAP && subscription.stripe_subscription_id && ['active', 'canceling', 'trialing'].includes(subscription.status)) {
+    if (isNativeIAP && billedByCard(subscription)) {
       showToast('Your plan is billed on the web. Change it there so you are not charged twice.', 'error');
       return;
     }
