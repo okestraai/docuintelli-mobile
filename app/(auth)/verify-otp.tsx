@@ -83,7 +83,8 @@ export default function VerifyOtpScreen() {
       setResendCount((p) => p + 1);
       setResendCooldown(60);
       setDigits(['', '', '', '', '', '']);
-      setSuccess('New verification code sent!');
+      // A reset never says whether the email has an account (the server answers the same either way).
+      setSuccess(isSignup ? 'New verification code sent!' : `If an account exists for ${email}, we've sent it a new code.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to resend code');
     } finally {
@@ -98,7 +99,11 @@ export default function VerifyOtpScreen() {
           <View style={styles.header}>
             <View style={styles.iconBox}><Text style={styles.iconText}>*</Text></View>
             <Text style={styles.title}>Verify Your Email</Text>
-            <Text style={styles.subtitle}>We sent a 6-digit code to <Text style={styles.emailBold}>{email}</Text></Text>
+            {isSignup ? (
+              <Text style={styles.subtitle}>We sent a 6-digit code to <Text style={styles.emailBold}>{email}</Text></Text>
+            ) : (
+              <Text style={styles.subtitle}>If an account exists for <Text style={styles.emailBold}>{email}</Text>, we've sent it a 6-digit code.</Text>
+            )}
           </View>
 
           {error && <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View>}
