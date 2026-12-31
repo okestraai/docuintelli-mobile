@@ -1,6 +1,6 @@
 import React from 'react';
-import { Platform } from 'react-native';
-import Markdown from 'react-native-markdown-display';
+import { Platform, Text } from 'react-native';
+import Markdown, { MarkdownIt } from 'react-native-markdown-display';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 
@@ -105,13 +105,31 @@ const markdownStyles = {
   },
 };
 
+/**
+ * One parser for every message. react-native-markdown-display's default builds a new markdown-it on every render
+ * (each streamed chunk) with `typographer: true`. Its markdown-it 10 has quadratic-time paths (npm audit: smartquotes,
+ * linkify, inline HTML) and the library is unmaintained, so there is no upgrade. Smart quotes are off here, and
+ * linkify and HTML stay off (markdown-it's defaults, stated so a later edit can't turn them on by accident).
+ */
+export const chatMarkdownParser = MarkdownIt({ typographer: false, linkify: false, html: false });
+
+/**
+ * Longer text is shown as plain text: an AI answer is a few thousand characters, so this only trips on abnormal input,
+ * and parsing it on every streamed chunk is what could freeze the screen.
+ * KNOWN LIMITATION: markdown-it 10 stays in the tree (no fixed release of react-native-markdown-display).
+ */
+export const MAX_MARKDOWN_CHARS = 20000;
+
 interface ChatMarkdownProps {
   content: string;
 }
 
 export default function ChatMarkdown({ content }: ChatMarkdownProps) {
+  if (content.length > MAX_MARKDOWN_CHARS) {
+    return <Text style={markdownStyles.body} selectable>{content}</Text>;
+  }
   return (
-    <Markdown style={markdownStyles}>
+    <Markdown style={markdownStyles} markdownit={chatMarkdownParser}>
       {content}
     </Markdown>
   );
