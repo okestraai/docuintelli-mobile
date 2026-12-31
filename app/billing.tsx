@@ -60,7 +60,7 @@ import {
   type CouponInfo,
 } from '../src/lib/subscriptionApi';
 import { useToast } from '../src/contexts/ToastContext';
-import { API_BASE } from '../src/lib/config';
+import { invoiceTarget } from '../src/lib/invoiceLink';
 import { fetchPlanPrices } from '../src/lib/api';
 import {
   isNativeIAP,
@@ -450,16 +450,14 @@ function PaidBillingScreen() {
     }
   };
 
-  // Opens an invoice — uses PDF URL which embeds natively in iframe/WebView.
+  // Opens an invoice: the PDF in the in-app viewer, the hosted page in a new tab on web.
   const openInvoice = (invoiceUrl: string, pdfUrl?: string) => {
-    // Prefer PDF URL — renders natively in iframe (no X-Frame-Options issue)
-    const url = pdfUrl || invoiceUrl;
-    if (Platform.OS === 'web' && !pdfUrl) {
-      // HTML invoice page can't be iframed on web — fallback to proxy
-      setBrowserUrl(`${API_BASE}/api/stripe-proxy?url=${encodeURIComponent(invoiceUrl)}`);
-    } else {
-      setBrowserUrl(url);
+    const target = invoiceTarget(Platform.OS, invoiceUrl, pdfUrl);
+    if (target.kind === 'external') {
+      Linking.openURL(target.url);
+      return;
     }
+    setBrowserUrl(target.url);
     setBrowserTitle('Invoice');
   };
 
