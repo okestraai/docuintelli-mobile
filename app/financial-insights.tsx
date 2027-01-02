@@ -12,6 +12,8 @@ import { useAuth } from '../src/hooks/useAuth';
 import NotFoundView from '../src/components/ui/NotFoundView';
 import { useSubscription } from '../src/hooks/useSubscription';
 import { usePlaidLinkFlow } from '../src/hooks/usePlaidLinkFlow';
+import { useBankReconnect } from '../src/hooks/useBankReconnect';
+import BankConnectionBanner from '../src/components/financial/BankConnectionBanner';
 import { useToast } from '../src/contexts/ToastContext';
 
 import LoadingSpinner from '../src/components/ui/LoadingSpinner';
@@ -225,6 +227,14 @@ export default function FinancialInsightsScreen() {
     },
   );
 
+  const reconnect = useBankReconnect({
+    onReconnected: () => {
+      showToast('Bank reconnected', 'success');
+      loadData();
+    },
+    onFailed: (message) => showToast(message, 'error'),
+  });
+
   useEffect(() => {
     if (isAuthenticated) loadData();
   }, [isAuthenticated]);
@@ -427,6 +437,12 @@ export default function FinancialInsightsScreen() {
           </View>
         )}
 
+        <BankConnectionBanner
+          accounts={connectedAccounts}
+          busyItemId={reconnect.busyItemId}
+          onReconnect={reconnect.start}
+        />
+
         {/* Error state */}
         {error && (
           <View style={styles.errorBox}>
@@ -597,6 +613,17 @@ export default function FinancialInsightsScreen() {
           onClose={plaid.handleClose}
           title="Connect Your Bank"
           onRedirect={(url) => plaid.handleBrowserRedirect(url)}
+          interceptSchemes={['https://docuintelli.com/plaid-callback']}
+          successTextPatterns={['Bank Connected', 'bank connected']}
+        />
+      )}
+
+      {Platform.OS !== 'web' && (
+        <InAppBrowser
+          url={reconnect.browserUrl}
+          onClose={reconnect.handleClosed}
+          title="Reconnect Your Bank"
+          onRedirect={reconnect.handleClosed}
           interceptSchemes={['https://docuintelli.com/plaid-callback']}
           successTextPatterns={['Bank Connected', 'bank connected']}
         />

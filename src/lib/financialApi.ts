@@ -319,6 +319,30 @@ export async function getConnectedAccounts(fresh?: boolean): Promise<any[]> {
   return data.accounts || [];
 }
 
+async function postForItem(itemId: string, action: string, body: object, failure: string) {
+  const session = await getSession();
+  const res = await fetch(`${API_BASE}/api/financial/items/${encodeURIComponent(itemId)}/${action}`, {
+    method: 'POST',
+    headers: await backendHeaders(session.access_token),
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || failure);
+  return data;
+}
+
+/** Plaid's hosted page that repairs this bank connection. */
+export async function createReconnectLink(itemId: string): Promise<string> {
+  const { hosted_link_url } = await postForItem(itemId, 'reconnect-token', { platform: 'mobile' }, 'Failed to start reconnecting');
+  if (!hosted_link_url) throw new Error("Reconnecting isn't available in the app right now. Please try again later.");
+  return hosted_link_url;
+}
+
+/** The person left Plaid's page: the server checks with the bank and clears the warning, or this throws if it still needs attention. */
+export async function confirmReconnected(itemId: string): Promise<void> {
+  await postForItem(itemId, 'reconnected', {}, "We couldn't confirm the connection. Please try again.");
+}
+
 /** Sync transactions manually */
 export async function syncTransactions(itemId: string): Promise<{ added: number }> {
   const session = await getSession();
